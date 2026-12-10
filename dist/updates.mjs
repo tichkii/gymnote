@@ -16,7 +16,7 @@ export function createUpdates({onChange=()=>{},beforeApply=async()=>true,reload=
  const ready=()=>refreshNeeded||isWaiting(waiting);
  const baseMessage=()=>refreshNeeded?'A new version is ready. Save and refresh to use it.':'A new version is ready. Your workout will be saved before updating.';
  const downloading=()=>!ready()&&isInstalling(registration?.installing||installingWorker);
- const showResting=(message='')=>publish({status:ready()?'ready':downloading()?'checking':online()?'current':'offline',ready:ready(),busy:checking||applying||downloading(),message:message||(ready()?baseMessage():downloading()?'Downloading an update…':online()?'Setline is up to date.':'You are offline. Updates will be checked when you reconnect.')});
+ const showResting=(message='')=>publish({status:ready()?'ready':downloading()?'checking':online()?'current':'offline',ready:ready(),busy:checking||applying||downloading(),message:message||(ready()?baseMessage():downloading()?'Downloading an update…':online()?'Gymnote is up to date.':'You are offline. Updates will be checked when you reconnect.')});
  const timed=(promise,delay)=>new Promise((resolve,reject)=>{const timer=schedule(()=>reject(Error('timeout')),Math.max(0,delay));Promise.resolve(promise).then(value=>{cancel(timer);resolve(value)},error=>{cancel(timer);reject(error)})});
  const doReload=()=>{if(reloaded)return;reloaded=true;reload()};
  function inspect(){
@@ -87,7 +87,7 @@ export function createUpdates({onChange=()=>{},beforeApply=async()=>true,reload=
    return ready()?'ready':'current';
   }catch(error){
    if(ready())return 'ready';
-   publish({status:online()?'error':'offline',message:online()?(error?.message==='timeout'?'The update check took too long. Keep using Setline and try again.':'Could not check for updates. Keep using Setline and try again.'):'You are offline. Updates will be checked when you reconnect.'});
+   publish({status:online()?'error':'offline',message:online()?(error?.message==='timeout'?'The update check took too long. Keep using Gymnote and try again.':'Could not check for updates. Keep using Gymnote and try again.'):'You are offline. Updates will be checked when you reconnect.'});
    return state.status;
   }finally{
    checking=false;

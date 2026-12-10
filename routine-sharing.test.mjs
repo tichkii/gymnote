@@ -145,3 +145,15 @@ test('file, collection, and aggregate limits reject before adding anything',() =
   assert.throws(() => mergeRoutineBundle(state,bundle),/2,000 exercises/);
   assert.deepEqual(state,capped);
 });
+
+test('routine sharing accepts legacy setline-routines format and failure set type',() => {
+  const source = fixture();
+  source.routines[0].items[0].sets = [{weight:80,reps:10,type:'failure'},{weight:50,reps:12,type:'drop'}];
+  const bundle = createRoutineBundle(source);
+  assert.equal(bundle.format,'gymnote-routines');
+  const legacy = {...structuredClone(bundle),format:'setline-routines'};
+  const {state:merged,added} = mergeRoutineBundle(initialState(),legacy);
+  assert.equal(added,1);
+  assert.equal(merged.routines.at(-1).items[0].sets[0].type,'failure');
+  assert.equal(merged.routines.at(-1).items[0].sets[1].type,'drop');
+});

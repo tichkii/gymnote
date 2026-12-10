@@ -2,7 +2,7 @@
 const WIDTH = 1080;
 const INSET = 72;
 const CONTENT_WIDTH = WIDTH - INSET * 2;
-const COLORS = { background: '#111413', panel: '#1b201d', ink: '#f3f5f1', muted: '#a7b0a9', line: '#343c36' };
+const COLORS = { background: '#000000', panel: '#0a0a0a', ink: '#ffffff', secondary: '#a8a8a8', muted: '#787878', line: 'rgba(255, 255, 255, 0.14)' };
 const DISPLAY_FONT = '"Space Grotesk", "Arial", sans-serif';
 const BODY_FONT = '"Manrope", "Arial", sans-serif';
 const segmenter = typeof Intl?.Segmenter === 'function' ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
@@ -86,11 +86,10 @@ function rule(ctx, y, x = INSET, width = CONTENT_WIDTH) {
 }
 
 function accentColor(value) {
-  const hex = /^#[0-9a-f]{6}$/i.test(value || '') ? value.slice(1) : 'c3f078';
+  const hex = /^#[0-9a-f]{6}$/i.test(value || '') ? value.slice(1) : 'd71921';
   const rgb = [0, 2, 4].map(offset => parseInt(hex.slice(offset, offset + 2), 16));
-  // The card stays dark even when shared from the light theme, so dark accents lighten.
   const luminance = (rgb[0] * .2126 + rgb[1] * .7152 + rgb[2] * .0722) / 255;
-  const mix = luminance < .6 ? (.6 - luminance) / (1 - luminance) : 0;
+  const mix = luminance < .32 ? (.32 - luminance) / (1 - luminance) : 0;
   return `rgb(${rgb.map(channel => Math.round(channel + (255 - channel) * mix)).join(', ')})`;
 }
 
@@ -118,7 +117,7 @@ async function loadLocalFonts() {
  * All numbers/units/date ranges come from the caller, so the image cannot infer
  * a misleading statistic. The caller also supplies its accessible text version.
  */
-export async function renderShareCard({ kind = 'workout', title, subtitle = '', metrics = [], rows = [], accent, footer = 'Made with Setline' } = {}) {
+export async function renderShareCard({ kind = 'workout', title, subtitle = '', metrics = [], rows = [], accent, footer = 'Logged with Gymnote' } = {}) {
   if (typeof document === 'undefined') throw new Error('Share images require a browser.');
   await loadLocalFonts();
   const canvas = document.createElement('canvas');
@@ -157,40 +156,42 @@ export async function renderShareCard({ kind = 'workout', title, subtitle = '', 
   ctx.fillStyle = COLORS.background;
   ctx.fillRect(0, 0, WIDTH, canvas.height);
 
-  // Three strokes echo the app mark without implying chart or workout data.
-  ctx.strokeStyle = highlight;
-  ctx.lineWidth = 8;
-  ctx.lineCap = 'square';
-  [[74, 82, 90, 66], [87, 95, 116, 66], [113, 95, 129, 79]].forEach(([x1, y1, x2, y2]) => {
-    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
-  });
-  font(ctx, 37, 600, DISPLAY_FONT);
+  // Crisp 3x3 dot-matrix Gymnote mark with accent bottom-right dot.
+  for (let row = 0; row < 3; row++) {
+    for (let col = 0; col < 3; col++) {
+      ctx.fillStyle = (row === 2 && col === 2) ? highlight : COLORS.ink;
+      ctx.beginPath();
+      ctx.arc(82 + col * 16, 66 + row * 16, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  font(ctx, 36, 600, DISPLAY_FONT);
   ctx.fillStyle = COLORS.ink;
-  ctx.fillText('SETLINE', 151, 61);
-  font(ctx, 19, 600);
+  ctx.fillText('Gymnote', 148, 62);
+  font(ctx, 22, 500);
   ctx.fillStyle = COLORS.muted;
   ctx.textAlign = 'right';
-  ctx.fillText('TRAINING LOG', WIDTH - INSET, 73);
+  ctx.fillText('Training log', WIDTH - INSET, 70);
   ctx.textAlign = 'left';
-  rule(ctx, 135);
+  rule(ctx, 136);
 
-  font(ctx, 20, 600);
+  font(ctx, 24, 500);
   ctx.fillStyle = highlight;
-  ctx.fillText(isStats ? 'THE PROGRESS' : 'THE WORKOUT', INSET, 180);
-  font(ctx, 74, 600, DISPLAY_FONT);
-  lines(ctx, titleLines, INSET, 226, 82);
-  font(ctx, 26, 500);
-  lines(ctx, subtitleLines, INSET, subtitleY, 36, COLORS.muted);
+  ctx.fillText(isStats ? 'Progress' : 'Workout', INSET, 176);
+  font(ctx, 72, 600, DISPLAY_FONT);
+  lines(ctx, titleLines, INSET, 224, 80);
+  font(ctx, 26, 400);
+  lines(ctx, subtitleLines, INSET, subtitleY, 36, COLORS.secondary);
 
   if (safeMetrics.length) {
     ctx.fillStyle = highlight;
-    ctx.fillRect(INSET, heroY + 2, 5, 146);
-    font(ctx, 22, 600);
+    ctx.fillRect(INSET, heroY + 4, 4, 144);
+    font(ctx, 24, 500);
     ctx.fillStyle = COLORS.muted;
-    ctx.fillText(ellipsis(ctx, cleanText(safeMetrics[0].label).toUpperCase(), CONTENT_WIDTH - 36), INSET + 29, heroY);
-    const primaryValue = fit(ctx, safeMetrics[0].value, CONTENT_WIDTH - 30, { size: 132, min: 62 });
+    ctx.fillText(ellipsis(ctx, cleanText(safeMetrics[0].label), CONTENT_WIDTH - 36), INSET + 28, heroY);
+    const primaryValue = fit(ctx, safeMetrics[0].value, CONTENT_WIDTH - 32, { size: 128, min: 60 });
     ctx.fillStyle = highlight;
-    ctx.fillText(primaryValue, INSET + 25, heroY + 33);
+    ctx.fillText(primaryValue, INSET + 24, heroY + 36);
   }
 
   if (secondary.length) {
@@ -200,38 +201,38 @@ export async function renderShareCard({ kind = 'workout', title, subtitle = '', 
       const row = Math.floor(index / metricColumns);
       const x = INSET + column * columnWidth;
       const y = secondaryY + row * 128;
-      rule(ctx, y, x, columnWidth - (column < metricColumns - 1 ? 26 : 0));
-      font(ctx, 20, 500);
+      rule(ctx, y, x, columnWidth - (column < metricColumns - 1 ? 24 : 0));
+      font(ctx, 22, 500);
       ctx.fillStyle = COLORS.muted;
-      ctx.fillText(ellipsis(ctx, metric.label, columnWidth - 30), x, y + 19);
-      const value = fit(ctx, metric.value, columnWidth - 30, { size: 45, min: 27 });
+      ctx.fillText(ellipsis(ctx, metric.label, columnWidth - 28), x, y + 20);
+      const value = fit(ctx, metric.value, columnWidth - 28, { size: 44, min: 28 });
       ctx.fillStyle = COLORS.ink;
-      ctx.fillText(value, x, y + 54);
+      ctx.fillText(value, x, y + 56);
     });
   }
 
   if (detailLayouts.length) {
-    font(ctx, 20, 600);
+    font(ctx, 24, 500);
     ctx.fillStyle = COLORS.muted;
-    ctx.fillText(isStats ? 'HIGHLIGHTS' : 'SESSION DETAILS', INSET, rowsY);
-    let y = rowsY + 58;
+    ctx.fillText(isStats ? 'Highlights' : 'Session details', INSET, rowsY);
+    let y = rowsY + 56;
     detailLayouts.forEach((row, index) => {
       if (index % 2 === 0) {
         ctx.fillStyle = COLORS.panel;
-        ctx.fillRect(INSET - 18, y - 12, CONTENT_WIDTH + 36, row.height);
+        ctx.fillRect(INSET - 16, y - 12, CONTENT_WIDTH + 32, row.height);
       }
-      font(ctx, 29, 500);
-      lines(ctx, row.labels, INSET, y + 4, 37);
+      font(ctx, 28, 500);
+      lines(ctx, row.labels, INSET, y + 4, 36);
       ctx.textAlign = 'right';
-      font(ctx, 27, 600, DISPLAY_FONT);
-      lines(ctx, row.values, WIDTH - INSET, y + 6, 37, highlight);
+      font(ctx, 26, 600, DISPLAY_FONT);
+      lines(ctx, row.values, WIDTH - INSET, y + 6, 36, highlight);
       ctx.textAlign = 'left';
       y += row.height;
     });
     if (omittedRows) {
       font(ctx, 22, 500);
       ctx.fillStyle = COLORS.muted;
-      ctx.fillText(`+ ${omittedRows} more`, INSET, y + 15);
+      ctx.fillText(`+ ${omittedRows} more`, INSET, y + 16);
     }
   }
 

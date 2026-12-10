@@ -1,9 +1,10 @@
-import {uid} from './core.mjs';
+import {uid,SET_TYPES} from './core.mjs';
 
 export const MAX_ROUTINE_SHARE_BYTES = 5_000_000;
-const FORMAT = 'setline-routines';
+const FORMAT = 'gymnote-routines';
+const ACCEPTED_FORMATS = new Set(['gymnote-routines', 'setline-routines']);
 const LIMITS = {exercises:2000, routines:500, items:150, sets:200};
-const fail = () => {throw Error('This is not a valid Setline routine file. Nothing was changed.');};
+const fail = () => {throw Error('This is not a valid Gymnote routine file. Nothing was changed.');};
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const id = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,100}$/.test(value);
 const text = (value, max, required = false) => typeof value === 'string' && value.length <= max && (!required || value.trim().length > 0);
@@ -27,7 +28,7 @@ export function createRoutineBundle(state, routineIds = state.routines.map(routi
 }
 
 export function validateRoutineBundle(value) {
-  if (!record(value) || value.format !== FORMAT || value.version !== 1 || value.unit !== 'kg') fail();
+  if (!record(value) || !ACCEPTED_FORMATS.has(value.format) || value.version !== 1 || value.unit !== 'kg') fail();
   // Also reject oversized/circular objects when this API is called without the file picker.
   let serialized;
   try {serialized = JSON.stringify(value);} catch {fail();}
@@ -54,7 +55,7 @@ export function validateRoutineBundle(value) {
       referenced.add(item.exerciseId);
       if (item.group !== null) groups.set(item.group,(groups.get(item.group) || 0) + 1);
       const sets = item.sets.map((set,index) => {
-        if (!record(set) || !['normal','warmup','drop'].includes(set.type) ||
+        if (!record(set) || !SET_TYPES.includes(set.type) ||
             (set.weight !== null && (!Number.isFinite(set.weight) || set.weight < 0 || set.weight > 10000)) ||
             (set.reps !== null && (!Number.isInteger(set.reps) || set.reps < 1 || set.reps > 1000)) ||
             (set.type === 'drop' && (index === 0 || item.sets[index - 1]?.type === 'warmup'))) fail();

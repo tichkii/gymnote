@@ -1,4 +1,4 @@
-import {toKg,validSet} from './core.mjs';
+import {toKg,validSet,isWorkingSetType} from './core.mjs';
 
 const MAX_AGE=42*24*60*60*1000;
 const BODYWEIGHT_IDS=new Set(['push-up','pull-up','chin-up','chest-dip','crunch','hanging-leg-raise','ab-wheel-rollout']);
@@ -16,7 +16,7 @@ export function suggestWeight(workouts,exercise,unit='kg',now=Date.now()){
   return Number.isFinite(ended)&&ended<=now&&now-ended<=MAX_AGE&&Array.isArray(workout.entries)&&workout.entries.some(entry=>entry.exerciseId===exercise.id);
  }).sort((a,b)=>Date.parse(b.ended)-Date.parse(a.ended))[0];
  if(!latest)return null;
- const sets=latest.entries.filter(entry=>entry.exerciseId===exercise.id).flatMap(entry=>Array.isArray(entry.sets)?entry.sets:[]).filter(set=>set&&set.done===true&&set.type==='normal'&&validSet(set)&&isLoad(set.weight));
+ const sets=latest.entries.filter(entry=>entry.exerciseId===exercise.id).flatMap(entry=>Array.isArray(entry.sets)?entry.sets:[]).filter(set=>set&&set.done===true&&isWorkingSetType(set.type)&&validSet(set)&&isLoad(set.weight));
  if(!sets.length||sets.some(set=>set.reps>20))return null;
  const referenceWeight=Math.max(...sets.map(set=>set.weight));
  const baseline=sets.filter(set=>set.weight===referenceWeight);
@@ -46,7 +46,7 @@ export function applyWeightSuggestion(entry,suggestion){
  if(!entry||!suggestion||entry.exerciseId!==suggestion.exerciseId||!isLoad(suggestion.weight)||!Array.isArray(entry.sets))return null;
  let changed=false;
  const sets=entry.sets.map(set=>{
-  if(set?.done!==false||set.type!=='normal'||set.weight===suggestion.weight)return set;
+  if(set?.done!==false||!isWorkingSetType(set.type)||set.weight===suggestion.weight)return set;
   changed=true;
   return {...set,weight:suggestion.weight};
  });

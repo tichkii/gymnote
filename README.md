@@ -1,24 +1,27 @@
-# Setline
+# Gymnote
 
-A phone-first, offline-capable workout tracker. No account, subscriptions, or hosted workout database. Each device has its own data.
+A minimal, phone-first, offline-capable workout tracker. No account, subscriptions, or hosted workout database. Each device has its own data.
 
 ## Features
 
-- Exercises, reps, weights, warmups, drop sets, and linked supersets.
-- First-run setup for kg/lb, rest time, training days, and appearance; existing users retain their data and settings.
-- Light/dark appearance, four accent colors, and bundled Space Grotesk/Manrope fonts that work offline.
+- Exercises, reps, weights, warmups, failure sets, drop sets, and linked supersets.
+- First-run setup for kg/lb, rest time, training days, and appearance; existing users retain their data and settings (including legacy Setline logs and backups).
+- Pure AMOLED black, Dark graphite, and Light themes; 8 accent presets plus a full custom hex color picker; Space Grotesk, Manrope, or Technical Mono typography; and Sharp/Standard/Rounded corner geometry.
+- Post-workout editing: edit a completed workout's start time, end time, duration, name, sets, exercises, notes, and rating—automatically updating personal records and the activity calendar.
+- Per-exercise sticky notes and custom rest timer overrides for both built-in and custom exercises.
+- Swap exercises mid-workout without losing position or superset links.
 - A dedicated routine editor: create, rename, reorder, set targets, and link supersets without starting a workout. Edits do not alter active or completed workouts.
 - Exercise browsing grouped by muscle, custom exercises, and muscle filters for routines and workout history.
 - Edit a custom exercise's name or muscle group from its exercise menu, the exercise picker, or Settings > Manage custom exercises. Existing sets, routines, history, and records keep the same exercise ID; built-in exercises stay fixed.
 - Optional 1–5 workout ratings at completion, editable later in history and included in backups and CSV.
-- Autosaved active session, live m:ss / h:mm:ss elapsed time, rest countdown, notes, workout history, and quick exercise history.
+- Autosaved active session, live m:ss / h:mm:ss elapsed time, live PR indicators, rest countdown, notes, workout history, and quick exercise history.
 - Decimal weights accept a dot or comma, including quarter-weight plates.
-- Optional weight suggestions inside each exercise block use recent working sets to suggest a starting load for 8–10 reps. Tap to apply to unfinished normal sets, or turn suggestions off in Settings.
+- Optional weight suggestions inside each exercise block use recent working sets to suggest a starting load for 8–10 reps. Tap to apply to unfinished working sets, or turn suggestions off in Settings.
+- Progress analytics: weekly/period muscle-group volume bars, switchable Exercise Trends charts (Heaviest weight, Estimated 1RM, Session volume), personal records, and a local bodyweight log with trend chart.
 - Share workouts and selected-period statistics as lightweight PNG cards generated on the device, with share-text/copy/save fallbacks.
-- Share one or all routines as portable files, or copy/paste routine import codes. Imports add routines without replacing existing history, settings, or an active workout.
+- Share one or all routines as portable files, or copy/paste routine import codes (compatible with both Gymnote and legacy Setline routine codes). Imports add routines without replacing existing history, settings, or an active workout.
 - Verified offline readiness, cached fonts and sharing tools, and a loading recovery screen for interrupted connections.
-- Personal records, estimated 1RM, volume and session statistics, and exercise charts.
-- GitHub-style activity calendar: total minutes per day determine the shade in your accent color. Under 30, 30–59, 60–89, and 90+ minutes progress from light to dark. Multiple sessions add together.
+- GitHub-style activity calendar: total minutes per day determine the shade in your accent color. Under 30, 30–59, 60–89, and 90+ minutes progress across four steps. Multiple sessions add together.
 - A dated weekly training schedule distinguishes missed sessions from rest days and preserves past plans.
 - JSON backup/restore and spreadsheet-friendly CSV export.
 - Installable on an iPhone Home Screen with offline assets and device-local IndexedDB storage.
@@ -31,7 +34,7 @@ Requires Node.js 20 or newer; no package installation.
 node dev-server.mjs
 ```
 
-Open the printed localhost URL. This is a static app: deploy the contents of `dist/` on an HTTPS static host. The included Sites manifest points to that directory.
+Open the printed localhost URL. This is a static app: deploy the contents of `dist/` on an HTTPS static host.
 
 ## Verify and release
 
@@ -42,15 +45,15 @@ node release.mjs
 
 Run `release.mjs` after every asset change. It derives the service-worker cache name from the assets and worker logic. Each update downloads a complete new cache before it can activate; HTTP cache revalidation and reload-mode precaching prevent stale assets from carrying into a release. The same update lifecycle runs locally and in production.
 
-Setline checks for updates when opened, brought to the foreground, or reconnected, with automatic checks throttled to once per minute. Settings also has Check for updates. When a version is ready, Update now saves the current workout before activating it and reloading. Unsaved routine edits, invalid set input, or failed local saves block that action. Other open tabs get an update notice without a forced reload. Offline logging continues with the previously cached version when a new download fails.
+Gymnote checks for updates when opened, brought to the foreground, or reconnected, with automatic checks throttled to once per minute. Settings also has Check for updates. When a version is ready, Update now saves the current workout before activating it and reloading. Unsaved routine or workout edits, invalid set input, or failed local saves block that action. Other open tabs get an update notice without a forced reload. Offline logging continues with the previously cached version when a new download fails.
 
-Existing users upgrading from version 2.1 or earlier must open online, then fully close all Setline windows and reopen once to receive the new update controls. Future versions can use the update button. Do not delete the Home Screen app or clear website data to update. The app cannot check for updates while iOS has suspended or closed it.
+Existing users upgrading from Setline version 2.1 or earlier must open online, then fully close all app windows and reopen once to receive the new update controls. Future versions can use the update button. Do not delete the Home Screen app or clear website data to update. The app cannot check for updates while iOS has suspended or closed it.
 
 ## Cloudflare Pages
 
 Production address: https://setline-ep2.pages.dev/
 
-The `setline` Pages project uses `tichkii/setline` with these settings:
+The Pages project uses `tichkii/gymnote` (formerly `tichkii/setline`) with these settings:
 
 - Production branch: `main`, with automatic deployments enabled.
 - Framework preset: None.
@@ -94,12 +97,12 @@ JSON backups include exercises, routines, workout history, any active draft, and
 
 Schema version 2 includes appearance preferences, setup status, and nullable workout ratings. Version 1 backups migrate automatically; historical workouts remain unrated. Unknown future versions are rejected. Old app versions cannot load version 2 data, preventing them from silently removing new fields. Routine edits remain separate until Save routine; leaving an edited routine asks before discarding changes.
 
-The two Latin variable fonts are self-hosted under the SIL Open Font License; license texts and source URLs are included in `dist/fonts/`.
+The two Latin variable fonts are self-hosted under the SIL Open Font License; license texts are included in `dist/fonts/`.
 
 ## Limitations
 
 - Apple Health integration needs a native iPhone app and is not available in this web version.
 - Device-local data is not automatically synced or backed up. Clearing website data or losing the device can erase it. Export JSON backups regularly.
 - Rest timers recover from screen locking, but background alarms are not supported.
-- Existing RepCount data is not imported directly; restore accepts Setline JSON backups.
+- Existing RepCount data is not imported directly; restore accepts Gymnote (and legacy Setline) JSON backups.
 - Mobile viewport behavior and offline reload were checked in a desktop browser; a physical iPhone is still needed to verify Safari installation and native share-sheet behavior.

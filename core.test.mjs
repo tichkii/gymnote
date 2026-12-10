@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {initialState,startWorkout,newSet,finishWorkout,validateBackup,volume,bestFor,toDisplay,toKg,activityDays,localDay,csvExport,normalizeGroups,routineEditorFor,routineFromEditor,parseWeightInput,formatElapsed,exercises,muscleGroups,isCustomExercise,updateCustomExercise,previousEntries} from './dist/core.mjs';
+import {initialState,startWorkout,newSet,finishWorkout,validateBackup,volume,bestFor,isSetPR,muscleGroupSets,toDisplay,toKg,activityDays,localDay,csvExport,normalizeGroups,routineEditorFor,routineFromEditor,workoutEditorFor,workoutFromEditor,swapExerciseInEntries,updateExercisePreferences,upsertBodyweight,removeBodyweight,parseWeightInput,formatElapsed,exercises,muscleGroups,isCustomExercise,updateCustomExercise,previousEntries} from './dist/core.mjs';
 function fixture(){const s=initialState();s.settings.schedule=[];s.settings.scheduleHistory=[];s.settings.trackingSince='2026-09-01';const w=startWorkout(s);w.started='2026-09-21T10:00:00Z';w.entries=[{id:'entry',exerciseId:'bench-press',group:null,sets:[{...newSet(100,5),done:true},{...newSet(40,10,'warmup'),done:true},{...newSet(60,10,'drop'),done:true}]}];w.entries[0].sets.splice(1,1);s.workouts=[finishWorkout(w,'2026-09-21T11:00:00Z')];return s}
 test('JSON round trip preserves complete state',()=>{const s=fixture();s.draft=startWorkout(s,s.routines[0]);assert.deepEqual(validateBackup(JSON.parse(JSON.stringify(s))),s)});
 test('weight suggestion preference survives backups and older backups default to enabled',()=>{
@@ -104,4 +104,79 @@ test('custom exercise edits reject invalid fields and duplicate names without ch
  assert.equal(edited.exercises.at(-1).name,'HIP ABDUCTOR');
  assert.equal(updateCustomExercise(state,id,{name:'x'.repeat(120),muscle:'Legs'}).exercises.at(-1).name.length,120);
  for(const muscle of muscleGroups)assert.equal(updateCustomExercise(state,id,{name:'Hip abductor',muscle}).exercises.at(-1).muscle,muscle);
+});
+test('post-workout editing updates time, duration, sets and recalculates calendar',()=>{
+ const state=fixture(),before=JSON.stringify(state),editor=workoutEditorFor(state.workouts[0]);
+ editor.name='Upper heavy';
+ editor.started='2026-09-22T08:00:00Z';
+ editor.ended='2026-09-22T09:15:00Z';
+ editor.entries[0].sets[0].weight=110;
+ assert.equal(JSON.stringify(state),before);
+ const saved=workoutFromEditor(editor);
+ state.workouts[0]=saved;
+ assert.equal(bestFor(state.workouts,'bench-press').weight,110);
+ const days=activityDays(state,112,new Date('2026-09-24T12:00:00'));
+ assert.equal(days.find(d=>d.date==='2026-09-22').minutes,75);
+ assert.equal(days.find(d=>d.date==='2026-09-21').count,0);
+ assert.deepEqual(validateBackup(JSON.parse(JSON.stringify(state))),state);
+ const badTime=workoutEditorFor(saved);badTime.ended='2026-09-22T07:30:00Z';
+ assert.throws(()=>workoutFromEditor(badTime),/earlier/);
+});
+test('failure sets count toward volume, PRs and allow drop sets after them',()=>{
+ const s=fixture(),w=startWorkout(s);
+ w.started='2026-09-22T10:00:00Z';
+ w.entries=[{id:'e1',exerciseId:'bench-press',group:null,sets:[{...newSet(105,6,'failure'),done:true},{...newSet(70,10,'drop'),done:true}]}];
+ const done=finishWorkout(w,'2026-09-22T11:00:00Z');
+ assert.equal(done.entries[0].sets[0].type,'failure');
+ assert.equal(done.entries[0].sets[1].type,'drop');
+ assert.equal(volume(done),105*6+70*10);
+ assert.equal(isSetPR(s.workouts,'bench-press',done.entries[0].sets[0]).weight,true);
+ s.workouts.push(done);
+ assert.equal(bestFor(s.workouts,'bench-press').weight,105);
+ assert.deepEqual(validateBackup(JSON.parse(JSON.stringify(s))),s);
+});
+test('sticky exercise notes and custom rest timers work on built-in exercises and survive backups',()=>{
+ const s=fixture(),before=structuredClone(s);
+ const updated=updateExercisePreferences(s,'bench-press',{note:'  Arch and pause  ',rest:150});
+ assert.deepEqual(s,before);
+ assert.equal(updated.exercises.find(e=>e.id==='bench-press').note,'Arch and pause');
+ assert.equal(updated.exercises.find(e=>e.id==='bench-press').rest,150);
+ assert.deepEqual(validateBackup(JSON.parse(JSON.stringify(updated))),updated);
+ const cleared=updateExercisePreferences(updated,'bench-press',{note:'',rest:null});
+ assert.equal('note' in cleared.exercises.find(e=>e.id==='bench-press'),false);
+ assert.equal('rest' in cleared.exercises.find(e=>e.id==='bench-press'),false);
+ assert.throws(()=>updateExercisePreferences(s,'bench-press',{note:'x'.repeat(501)}));
+ assert.throws(()=>updateExercisePreferences(s,'bench-press',{rest:999}));
+});
+test('swapping an exercise preserves order and superset group',()=>{
+ const s=fixture(),w=startWorkout(s,s.routines[0]);
+ w.entries[0].group=w.entries[1].group='pair-1';
+ const originalId=w.entries[0].id;
+ const swapped=swapExerciseInEntries(w.entries,originalId,'incline-dumbbell-press');
+ assert.equal(swapped[0].id,originalId);
+ assert.equal(swapped[0].exerciseId,'incline-dumbbell-press');
+ assert.equal(swapped[0].group,'pair-1');
+ assert.equal(swapped[1].group,'pair-1');
+});
+test('bodyweight entries upsert by date, sort chronologically and validate in backups',()=>{
+ let s=fixture();
+ s=upsertBodyweight(s,{date:'2026-09-22',weight:81.5});
+ s=upsertBodyweight(s,{date:'2026-09-20',weight:82.1});
+ s=upsertBodyweight(s,{date:'2026-09-22',weight:81.2});
+ assert.equal(s.bodyweight.length,2);
+ assert.deepEqual(s.bodyweight.map(x=>x.date),['2026-09-20','2026-09-22']);
+ assert.equal(s.bodyweight[1].weight,81.2);
+ assert.deepEqual(validateBackup(JSON.parse(JSON.stringify(s))),s);
+ const removed=removeBodyweight(s,s.bodyweight[0].id);
+ assert.equal(removed.bodyweight.length,1);
+ assert.throws(()=>upsertBodyweight(s,{date:'2026-09-22',weight:0}));
+ assert.throws(()=>upsertBodyweight(s,{date:'bad',weight:80}));
+});
+test('muscle group set breakdown and AMOLED/custom hex appearance survive backups',()=>{
+ const s=fixture();
+ const groups=muscleGroupSets(s,0);
+ assert.deepEqual(groups,[{muscle:'Chest',sets:2}]);
+ Object.assign(s.settings,{appearance:'amoled',accent:'#00e5ff',font:'mono',radius:'sharp'});
+ assert.deepEqual(validateBackup(JSON.parse(JSON.stringify(s))),s);
+ s.settings.accent='#12345';assert.throws(()=>validateBackup(s));
 });

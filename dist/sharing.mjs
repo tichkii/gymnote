@@ -1,11 +1,11 @@
 import {workingSets,volume,toDisplay,localDay} from './core.mjs';
 import {esc,num,longdate,duration} from './views.mjs';
+import {resolveAccentHex} from './preferences.mjs';
 import {createRoutineBundle,validateRoutineBundle,MAX_ROUTINE_SHARE_BYTES} from './routine-sharing.mjs';
 import {renderShareCard} from './share-card.mjs';
 
 const $=selector=>document.querySelector(selector);
-const colors={lime:'#c3f078',blue:'#a6c5ff',rose:'#f6afc6',amber:'#f1c778'};
-const filename=value=>String(value).normalize('NFKD').replace(/[^a-zA-Z0-9_-]+/g,'-').replace(/^-|-$/g,'').slice(0,70)||'setline';
+const filename=value=>String(value).normalize('NFKD').replace(/[^a-zA-Z0-9_-]+/g,'-').replace(/^-|-$/g,'').slice(0,70)||'gymnote';
 export function saveFile(blob,name){
   const url=URL.createObjectURL(blob),a=document.createElement('a');
   a.href=url;a.download=name;document.body.append(a);a.click();a.remove();
@@ -38,7 +38,7 @@ export function createSharing({getState,openModal,toast,importBundle}){
     send.onclick=async()=>{
       if(!active())return;
       if(!navigator.share){manual('Copy the text below, or save it for later.');return}
-      try{await navigator.share({title:'Setline',text:outgoing()})}catch(e){if(e.name!=='AbortError')manual('Sharing is unavailable. Copy the text below or save a file instead.')}
+      try{await navigator.share({title:'Gymnote',text:outgoing()})}catch(e){if(e.name!=='AbortError')manual('Sharing is unavailable. Copy the text below or save a file instead.')}
     };
     return {copy,send};
   }
@@ -72,9 +72,9 @@ export function createSharing({getState,openModal,toast,importBundle}){
     const state=getState(),w=state.workouts.find(w=>w.id===id);if(!w)return;
     const unit=state.settings.unit,weight=n=>`${num(toDisplay(n,unit))} ${unit}`;
     const exercises=w.entries.map(e=>({name:state.exercises.find(x=>x.id===e.exerciseId)?.name||'Exercise',entry:e}));
-    const text=[w.name,longdate(w.started),`${duration(w)} min · ${workingSets(w).length} working sets · ${weight(volume(w))} volume`,w.rating?`Workout rating: ${w.rating}/5`:null,...exercises.map(({name,entry:e})=>`${name}${e.group?' (superset)':''}\n${e.sets.filter(s=>s.done).map(s=>`  ${weight(s.weight)} × ${s.reps}${s.type==='normal'?'':` · ${s.type}`}`).join('\n')}`),'Logged with Setline'].filter(Boolean).join('\n\n');
-    const rows=exercises.slice(0,6).map(({name,entry:e})=>({label:name,value:e.sets.filter(s=>s.done).map(s=>`${num(toDisplay(s.weight,unit))} × ${s.reps}${s.type==='warmup'?' W':s.type==='drop'?' D':''}`).join(' / ')}));
-    return card({kind:'workout',title:w.name,subtitle:longdate(w.started),metrics:[{label:'minutes trained',value:String(duration(w))},{label:'working sets',value:String(workingSets(w).length)},{label:`volume · ${unit}`,value:num(toDisplay(volume(w),unit))},{label:'workout rating',value:w.rating?`${w.rating}/5`:'—'}],rows,accent:colors[state.settings.accent],footer:`Weights in ${unit} · W warmup / D drop${exercises.length>6?` · +${exercises.length-6} more exercises`:''}`},text,filename(w.name)+'-'+localDay(w.started)+'.png');
+    const text=[w.name,longdate(w.started),`${duration(w)} min · ${workingSets(w).length} working sets · ${weight(volume(w))} volume`,w.rating?`Workout rating: ${w.rating}/5`:null,...exercises.map(({name,entry:e})=>`${name}${e.group?' (superset)':''}\n${e.sets.filter(s=>s.done).map(s=>`  ${weight(s.weight)} × ${s.reps}${s.type==='normal'?'':` · ${s.type}`}`).join('\n')}`),'Logged with Gymnote'].filter(Boolean).join('\n\n');
+    const rows=exercises.slice(0,6).map(({name,entry:e})=>({label:name,value:e.sets.filter(s=>s.done).map(s=>`${num(toDisplay(s.weight,unit))} × ${s.reps}${s.type==='warmup'?' W':s.type==='drop'?' D':s.type==='failure'?' F':''}`).join(' / ')}));
+    return card({kind:'workout',title:w.name,subtitle:longdate(w.started),metrics:[{label:'Minutes trained',value:String(duration(w))},{label:'Working sets',value:String(workingSets(w).length)},{label:`Volume (${unit})`,value:num(toDisplay(volume(w),unit))},{label:'Workout rating',value:w.rating?`${w.rating}/5`:'—'}],rows,accent:resolveAccentHex(state.settings.accent,'amoled'),footer:`Weights in ${unit} · W warmup / D drop / F failure${exercises.length>6?` · +${exercises.length-6} more exercises`:''}`},text,filename(w.name)+'-'+localDay(w.started)+'.png');
   }
   function stats(period){
     const state=getState(),cutoff=period?Date.now()-period*864e5:0,ws=state.workouts.filter(w=>Date.parse(w.started)>=cutoff),unit=state.settings.unit;
@@ -82,8 +82,8 @@ export function createSharing({getState,openModal,toast,importBundle}){
     const groups=new Map();for(const w of ws)for(const e of w.entries){const muscle=state.exercises.find(x=>x.id===e.exerciseId)?.muscle||'Other',count=workingSets({entries:[e]}).length;groups.set(muscle,(groups.get(muscle)||0)+count)}
     const rows=[...groups].filter(([,n])=>n).sort((a,b)=>b[1]-a[1]).map(([label,n])=>({label,value:`${n} working sets`}));
     const subtitle=period?`Last ${period} days`:'All time';
-    const text=[`My training · ${subtitle}`,`${ws.length} sessions across ${days} training days`,`${minutes} minutes · ${sets} working sets`,`${num(toDisplay(total,unit))} ${unit} total volume`,...rows.map(r=>`${r.label}: ${r.value}`),'Logged with Setline'].join('\n');
-    return card({kind:'stats',title:'The work adds up.',subtitle,metrics:[{label:'sessions',value:String(ws.length)},{label:'minutes trained',value:String(minutes)},{label:'working sets',value:String(sets)},{label:`volume · ${unit}`,value:num(toDisplay(total,unit))}],rows:rows.slice(0,6),accent:colors[state.settings.accent],footer:`${days} training days${rows.length>6?` · +${rows.length-6} more muscle groups`:''}`},text,'setline-progress-'+localDay()+'.png');
+    const text=[`My training · ${subtitle}`,`${ws.length} sessions across ${days} training days`,`${minutes} minutes · ${sets} working sets`,`${num(toDisplay(total,unit))} ${unit} total volume`,...rows.map(r=>`${r.label}: ${r.value}`),'Logged with Gymnote'].join('\n');
+    return card({kind:'stats',title:'Training summary',subtitle,metrics:[{label:'Sessions',value:String(ws.length)},{label:'Minutes trained',value:String(minutes)},{label:'Working sets',value:String(sets)},{label:`Volume (${unit})`,value:num(toDisplay(total,unit))}],rows:rows.slice(0,6),accent:resolveAccentHex(state.settings.accent,'amoled'),footer:`${days} training days${rows.length>6?` · +${rows.length-6} more muscle groups`:''}`},text,'gymnote-progress-'+localDay()+'.png');
   }
   function routines(ids=[]){
     const state=getState(),selected=new Set(ids),token=begin();
@@ -98,20 +98,20 @@ export function createSharing({getState,openModal,toast,importBundle}){
   }
   function routineFiles(ids){
     const state=getState(),bundle=createRoutineBundle(state,ids),json=JSON.stringify(bundle),count=bundle.routines.length,token=begin();
-    const name=count===1?filename(bundle.routines[0].name):'setline-routines';
-    const blob=new Blob([json],{type:'application/json'}),file=makeFile([json],name+'.setline.txt','text/plain'),canShare=shareable(file);
-    openModal(count===1?'Share routine':`Share ${count} routines`,`<p class="help">${count} ${count===1?'routine':'routines'} · ${Math.ceil(blob.size/1024)} KB. Workout history and notes stay private.</p><ul class="share-routine-list">${bundle.routines.map(r=>`<li>${esc(r.name)} <span>${r.items.length} exercises</span></li>`).join('')}</ul><button class="text-link" id="change-selection">Change selection</button><div class="card-primary-action"><button class="primary" id="send-routines" ${canShare?'':'hidden'}>Share ${count===1?'routine':'routines'}</button></div><p class="help">Your friend can add this file in Setline’s Import routines screen.</p>${textArea('Routine import code','<button class="secondary" id="save-routines">Save file</button>',true)}`);
+    const name=count===1?filename(bundle.routines[0].name):'gymnote-routines';
+    const blob=new Blob([json],{type:'application/json'}),file=makeFile([json],name+'.gymnote.txt','text/plain'),canShare=shareable(file);
+    openModal(count===1?'Share routine':`Share ${count} routines`,`<p class="help">${count} ${count===1?'routine':'routines'} · ${Math.ceil(blob.size/1024)} KB. Workout history and notes stay private.</p><ul class="share-routine-list">${bundle.routines.map(r=>`<li>${esc(r.name)} <span>${r.items.length} exercises</span></li>`).join('')}</ul><button class="text-link" id="change-selection">Change selection</button><div class="card-primary-action"><button class="primary" id="send-routines" ${canShare?'':'hidden'}>Share ${count===1?'routine':'routines'}</button></div><p class="help">Your friend can add this file in Gymnote’s Import routines screen.</p>${textArea('Routine import code','<button class="secondary" id="save-routines">Save file</button>',true)}`);
     const {copy,send}=textControls(json,token);send.textContent='Share import code';copy.textContent='Copy import code';
     const save=modal.querySelector('#save-routines'),sendFile=modal.querySelector('#send-routines'),active=()=>current(token,save);
     if(!canShare){save.className='primary';modal.querySelector('.card-primary-action').append(save)}
     modal.querySelector('#change-selection').onclick=()=>{if(active())routines(ids)};
-    save.onclick=()=>{if(!active())return;saveFile(blob,name+'.setline.json');toast('Routine file download started')};
-    sendFile.onclick=async()=>{if(!active()||!canShare)return;try{await navigator.share({files:[file],title:count===1?bundle.routines[0].name:'Setline routines'})}catch(e){if(active()&&e.name!=='AbortError'){modal.querySelector('.share-text-details').open=true;toast('Save the routine file or copy its import code instead.')}}};
+    save.onclick=()=>{if(!active())return;saveFile(blob,name+'.gymnote.json');toast('Routine file download started')};
+    sendFile.onclick=async()=>{if(!active()||!canShare)return;try{await navigator.share({files:[file],title:count===1?bundle.routines[0].name:'Gymnote routines'})}catch(e){if(active()&&e.name!=='AbortError'){modal.querySelector('.share-text-details').open=true;toast('Save the routine file or copy its import code instead.')}}};
   }
   function importRoutines(){
     if(importing){toast('Finishing the current import. Try again in a moment.');return}
     const token=begin();
-    openModal('Import routines',`<p class="help">Choose a shared Setline routine file or paste its import code. This adds routines without replacing your history or current workout. Works offline.</p><label class="file-picker">Choose routine file<input id="routine-file" type="file" accept=".json,.txt,application/json,text/plain"></label><label>Or paste import code<textarea id="routine-code" rows="5" placeholder="Paste the routine code here" spellcheck="false"></textarea></label><button class="secondary wide" id="preview-routines">Preview routines</button><p id="routine-import-error" class="help" role="status"></p><div id="routine-import-preview"></div>`);
+    openModal('Import routines',`<p class="help">Choose a shared Gymnote or Setline routine file or paste its import code. This adds routines without replacing your history or current workout. Works offline.</p><label class="file-picker">Choose routine file<input id="routine-file" type="file" accept=".json,.txt,application/json,text/plain"></label><label>Or paste import code<textarea id="routine-code" rows="5" placeholder="Paste the routine code here" spellcheck="false"></textarea></label><button class="secondary wide" id="preview-routines">Preview routines</button><p id="routine-import-error" class="help" role="status"></p><div id="routine-import-preview"></div>`);
     const picker=modal.querySelector('#routine-file'),code=modal.querySelector('#routine-code'),previewButton=modal.querySelector('#preview-routines'),errorNode=modal.querySelector('#routine-import-error'),previewNode=modal.querySelector('#routine-import-preview');
     let request=0;
     const active=()=>current(token,previewNode);
