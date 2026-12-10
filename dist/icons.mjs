@@ -20,6 +20,7 @@ const PATHS = {
   contrast: '<circle cx="12" cy="12" r="9"/><path d="M12 3v18"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" stroke="none"/>',
   star: '<path d="M12 3.5l2.6 5.3 5.9.85-4.25 4.15 1 5.85L12 16.9l-5.25 2.75 1-5.85L3.5 9.65l5.9-.85L12 3.5Z"/>',
   share: '<path d="M12 3v12M8 7l4-4 4 4"/><path d="M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/>',
+  download: '<path d="M12 3v12M8 11l4 4 4-4"/><path d="M5 17v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2"/>',
   edit: '<path d="M15.5 4.5l4 4L8 20H4v-4L15.5 4.5Z"/>',
   note: '<path d="M5 4h14v12l-4 4H5V4Z"/><path d="M15 16v4M8.5 9h7M8.5 13h4.5"/>',
   scale: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8.5 10.5a4.5 4.5 0 0 1 7 0M12 12l2-2"/>',

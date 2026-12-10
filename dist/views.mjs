@@ -1,4 +1,8 @@
-import {workingSets, volume, bestFor, estimate1RM, isSetPR, isWorkingSetType, muscleGroupSets, previousEntries, toDisplay, activityDays, formatElapsed} from './core.mjs';
+import {
+  workingSets, volume, bestFor, estimate1RM, isSetPR, isWorkingSetType,
+  muscleGroupStats, weeklySeries, trainingStreaks, periodSummary, allRecords,
+  previousEntries, toDisplay, activityDays, formatElapsed
+} from './core.mjs';
 import {appearanceControls, ratingBadge} from './preferences.mjs';
 import {suggestWeight, applyWeightSuggestion} from './progression.mjs';
 import {icon} from './icons.mjs';
@@ -9,8 +13,8 @@ export const date = v => new Date(v).toLocaleDateString(undefined, {day: 'numeri
 export const longdate = v => new Date(v).toLocaleDateString(undefined, {weekday: 'long', day: 'numeric', month: 'long'});
 export const duration = w => Math.max(0, Math.round((Date.parse(w.ended || new Date().toISOString()) - Date.parse(w.started)) / 60000));
 
-const metric = (value, label, lead = false) =>
-  `<div class="metric${lead ? ' lead' : ''}"><strong>${value}</strong><span>${label}</span></div>`;
+const metric = (value, label, {lead = false, delta = '', tone = ''} = {}) =>
+  `<div class="metric${lead ? ' lead' : ''}"><strong>${value}</strong><span>${label}</span>${delta ? `<span class="metric-delta${tone ? ' ' + tone : ''}">${esc(delta)}</span>` : ''}</div>`;
 
 const setTypeLabel = (type, index) =>
   type === 'warmup' ? 'W' : type === 'drop' ? 'D' : type === 'failure' ? 'F' : index + 1;
@@ -21,7 +25,13 @@ const formatRestLabel = seconds => {
   return m && s ? `${m}m ${s}s rest` : m ? `${m}m rest` : `${s}s rest`;
 };
 
-function lineChartSVG({points, formatValue, ariaLabel, compact = false, gradId = 'chart-fill'}) {
+const formatMinutesTotal = mins => {
+  if (mins < 60) return `${mins}m`;
+  const h = Math.floor(mins / 60), m = mins % 60;
+  return m ? `${h}h ${m}m` : `${h}h`;
+};
+
+function interactiveLineChart({chartId, points, formatAxis, ariaLabel, compact = false}) {
   const rawMin = Math.min(...points.map(p => p.v));
   const rawMax = Math.max(...points.map(p => p.v));
   const pad = rawMax === rawMin ? Math.max(rawMax * 0.12, 1) : (rawMax - rawMin) * 0.18;
@@ -54,26 +64,50 @@ function lineChartSVG({points, formatValue, ariaLabel, compact = false, gradId =
     {y: bottom, val: min}
   ];
 
-  return `<svg class="chart${compact ? ' chart-compact' : ''}" viewBox="0 0 560 ${height}" role="img" aria-label="${esc(ariaLabel)}">
+  return `<div class="chart-readout" data-readout="${chartId}" aria-live="polite">
+    <span class="chart-readout-value">${esc(last.valueText)}</span>
+    <span class="chart-readout-meta">${esc(last.metaText)}</span>
+  </div>
+  <svg class="chart${compact ? ' chart-compact' : ''}" data-chart="${chartId}" viewBox="0 0 560 ${height}" role="img" aria-label="${esc(ariaLabel)}">
     <defs>
-      <linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">
+      <linearGradient id="${chartId}-fill" x1="0" y1="0" x2="0" y2="1">
         <stop offset="0%" stop-color="var(--accent)" stop-opacity="0.18"/>
         <stop offset="100%" stop-color="var(--accent)" stop-opacity="0"/>
       </linearGradient>
     </defs>
-    ${ticks.map(t => `<line class="chart-grid" x1="${left}" y1="${t.y}" x2="${right}" y2="${t.y}"/><text x="${left - 10}" y="${t.y + 4}" text-anchor="end" class="chart-label">${formatValue(t.val)}</text>`).join('')}
-    ${areaPoints ? `<path d="${areaPoints}" fill="url(#${gradId})"/>` : ''}
+    ${ticks.map(t => `<line class="chart-grid" x1="${left}" y1="${t.y}" x2="${right}" y2="${t.y}"/><text x="${left - 10}" y="${t.y + 4}" text-anchor="end" class="chart-label">${formatAxis(t.val)}</text>`).join('')}
+    <line class="chart-crosshair" data-crosshair="${chartId}" x1="${last.x.toFixed(1)}" x2="${last.x.toFixed(1)}" y1="${top}" y2="${bottom}"/>
+    ${areaPoints ? `<path d="${areaPoints}" fill="url(#${chartId}-fill)"/>` : ''}
     ${points.length > 1 ? `<polyline points="${linePoints}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>` : ''}
-    ${coords.map((p, idx) => idx === coords.length - 1
-      ? `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="7" fill="var(--accent)" fill-opacity="0.2"/><circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.5" fill="var(--accent)"><title>${date(p.date)}: ${formatValue(p.v)}</title></circle>`
-      : `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="2.75" fill="var(--accent)"><title>${date(p.date)}: ${formatValue(p.v)}</title></circle>`
-    ).join('')}
+    ${coords.map((p, idx) => {
+      const selected = idx === coords.length - 1;
+      const cx = p.x.toFixed(1), cy = p.y.toFixed(1);
+      return `<g class="chart-point${selected ? ' selected' : ''}" data-chart-point="${chartId}" data-point-x="${cx}" data-point-value="${esc(p.valueText)}" data-point-meta="${esc(p.metaText)}">
+        <circle class="chart-hit" cx="${cx}" cy="${cy}" r="14" fill="transparent" tabindex="0" role="button" aria-label="${esc(p.valueText + ' · ' + p.metaText)}"/>
+        <circle class="chart-ring" cx="${cx}" cy="${cy}" r="8"/>
+        <circle class="chart-dot" cx="${cx}" cy="${cy}" r="${selected ? '4' : '3'}"/>
+      </g>`;
+    }).join('')}
     <text x="${left}" y="${height - 10}" class="chart-label">${date(points[0].date)}</text>
     ${points.length > 1 ? `<text x="${right}" y="${height - 10}" text-anchor="end" class="chart-label">${date(last.date)}</text>` : ''}
   </svg>`;
 }
 
-export function createViews(state, period, selectedExercise, offlineReady, routineFilter = 'All', historyFilter = 'All', chartMetric = 'weight') {
+export function createViews(state, ui = {}) {
+  const {
+    period = 30,
+    selectedExercise = '',
+    offlineReady = false,
+    routineFilter = 'All',
+    historyFilter = 'All',
+    chartMetric = 'weight',
+    chartLimit = 10,
+    weeklyWindow = 12,
+    weeklyMetric = 'volume',
+    muscleMetric = 'sets',
+    showAllRecords = false
+  } = ui;
+
   const unit = state.settings.unit;
   const weight = n => num(toDisplay(n, unit));
   const ex = id => state.exercises.find(e => e.id === id);
@@ -123,7 +157,7 @@ export function createViews(state, period, selectedExercise, offlineReady, routi
     <div class="metrics-panel">
       <p class="metrics-caption">Last 7 days</p>
       <div class="metrics">
-        ${metric(week.length, week.length === 1 ? 'Session' : 'Sessions', true)}
+        ${metric(week.length, week.length === 1 ? 'Session' : 'Sessions', {lead: true})}
         ${metric(weekSets, 'Working sets')}
         ${metric(num(weekMinutes), 'Minutes')}
       </div>
@@ -290,55 +324,183 @@ export function createViews(state, period, selectedExercise, offlineReady, routi
     </button>`).join('')}</div>` : '<div class="empty"><h2>No saved workouts yet</h2><p>Finish a workout to start building your history.</p><button class="secondary" data-nav="workout">Go to Workout</button></div>'}`;
   }
 
-  function exerciseChart(id, cutoff, metricKey) {
-    const sessions = [...state.workouts]
+  function weeklyChartSection() {
+    if (!state.workouts.length) return '';
+    const weeks = weeklySeries(state, weeklyWindow);
+    const values = weeks.map(w => weeklyMetric === 'sessions' ? w.sessions : w.volume);
+    const maxVal = Math.max(...values, 1);
+    const midVal = maxVal / 2;
+    const height = 176, left = 54, right = 544, top = 16, bottom = 140;
+    const spanX = right - left, spanY = bottom - top;
+    const slot = spanX / weeks.length;
+    const barW = Math.max(6, Math.min(28, slot * 0.64));
+
+    let defaultIndex = weeks.length - 1;
+    for (let i = weeks.length - 1; i >= 0; i--) {
+      if (weeks[i].sessions > 0) { defaultIndex = i; break; }
+    }
+
+    const fmtWeek = w => {
+      const valText = weeklyMetric === 'sessions'
+        ? `${w.sessions} ${w.sessions === 1 ? 'session' : 'sessions'}`
+        : `${weight(w.volume)} ${unit}`;
+      const metaText = `Week of ${date(w.start + 'T12:00:00')} · ${w.sessions} ${w.sessions === 1 ? 'session' : 'sessions'} · ${w.sets} sets · ${formatMinutesTotal(w.minutes)}`;
+      return {valText, metaText};
+    };
+
+    const initial = fmtWeek(weeks[defaultIndex]);
+    const formatTick = v => weeklyMetric === 'sessions' ? String(Math.round(v)) : weight(v);
+
+    return `<div class="section-heading">
+      <h2>Weekly trend</h2>
+      <div class="mini-tabs" role="group" aria-label="Weekly window">${[6, 12, 24].map(n =>
+        `<button data-weekly-window="${n}" aria-pressed="${weeklyWindow === n}" class="${weeklyWindow === n ? 'active' : ''}">${n}w</button>`
+      ).join('')}</div>
+    </div>
+    <div class="panel">
+      <div class="chart-controls">
+        <span class="chart-title">${weeklyMetric === 'sessions' ? 'Sessions per week' : `Volume per week (${unit})`}</span>
+        <div class="mini-tabs" role="group" aria-label="Weekly metric">${[
+          ['volume', 'Volume'],
+          ['sessions', 'Sessions']
+        ].map(([k, l]) => `<button data-weekly-metric="${k}" aria-pressed="${weeklyMetric === k}" class="${weeklyMetric === k ? 'active' : ''}">${l}</button>`).join('')}</div>
+      </div>
+      <div class="chart-readout" data-readout="weekly" aria-live="polite">
+        <span class="chart-readout-value">${esc(initial.valText)}</span>
+        <span class="chart-readout-meta">${esc(initial.metaText)}</span>
+      </div>
+      <svg class="chart chart-compact" data-chart="weekly" viewBox="0 0 560 ${height}" role="img" aria-label="Weekly ${weeklyMetric} over the last ${weeklyWindow} weeks">
+        <line class="chart-grid" x1="${left}" y1="${top}" x2="${right}" y2="${top}"/>
+        <text x="${left - 10}" y="${top + 4}" text-anchor="end" class="chart-label">${formatTick(maxVal)}</text>
+        <line class="chart-grid" x1="${left}" y1="${top + spanY / 2}" x2="${right}" y2="${top + spanY / 2}"/>
+        <text x="${left - 10}" y="${top + spanY / 2 + 4}" text-anchor="end" class="chart-label">${formatTick(midVal)}</text>
+        <line class="chart-grid" x1="${left}" y1="${bottom}" x2="${right}" y2="${bottom}"/>
+        <text x="${left - 10}" y="${bottom + 4}" text-anchor="end" class="chart-label">0</text>
+        ${weeks.map((w, i) => {
+          const val = values[i];
+          const barH = val > 0 ? Math.max(4, (val / maxVal) * spanY) : 2;
+          const slotX = left + i * slot;
+          const x = slotX + (slot - barW) / 2;
+          const y = bottom - barH;
+          const info = fmtWeek(w);
+          const selected = i === defaultIndex;
+          return `<g class="week-bar-group${selected ? ' selected' : ''}" tabindex="0" role="button" data-week-bar="weekly" data-point-value="${esc(info.valText)}" data-point-meta="${esc(info.metaText)}" aria-label="${esc(info.valText + ' · ' + info.metaText)}">
+            <rect x="${slotX.toFixed(1)}" y="${top}" width="${slot.toFixed(1)}" height="${spanY}" fill="transparent"/>
+            <rect class="week-bar-rect" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${barH.toFixed(1)}" rx="2"/>
+          </g>`;
+        }).join('')}
+        <text x="${left}" y="${height - 10}" class="chart-label">${date(weeks[0].start + 'T12:00:00')}</text>
+        <text x="${right}" y="${height - 10}" text-anchor="end" class="chart-label">${date(weeks.at(-1).start + 'T12:00:00')}</text>
+      </svg>
+    </div>`;
+  }
+
+  function exerciseChart(id, cutoff, metricKey, limit) {
+    const allSessions = [...state.workouts]
       .sort((a, b) => Date.parse(a.started) - Date.parse(b.started))
-      .filter(w => Date.parse(w.started) >= cutoff)
+      .filter(w => limit > 0 || Date.parse(w.started) >= cutoff)
       .map(w => {
         const sets = w.entries.filter(e => e.exerciseId === id).flatMap(e => e.sets);
         if (metricKey === 'volume') {
-          const vol = sets.filter(s => s.done && s.type !== 'warmup').reduce((sum, s) => sum + s.weight * s.reps, 0);
-          return sets.some(s => s.done && s.type !== 'warmup') ? {v: vol, date: w.started} : null;
+          const valid = sets.filter(s => s.done && s.type !== 'warmup');
+          if (!valid.length) return null;
+          const vol = valid.reduce((sum, s) => sum + s.weight * s.reps, 0);
+          return {v: vol, date: w.started, workoutName: w.name, detail: `${valid.length} working ${valid.length === 1 ? 'set' : 'sets'}`};
         }
         const working = sets.filter(s => s.done && isWorkingSetType(s.type));
         if (!working.length) return null;
         if (metricKey === 'e1rm') {
-          const vals = working.map(estimate1RM).filter(v => v !== null);
-          return vals.length ? {v: Math.max(...vals), date: w.started} : null;
+          const scored = working.map(s => ({s, e1rm: estimate1RM(s)})).filter(x => x.e1rm !== null);
+          if (!scored.length) return null;
+          const best = scored.reduce((a, b) => b.e1rm > a.e1rm ? b : a);
+          return {v: best.e1rm, date: w.started, workoutName: w.name, detail: `${weight(best.s.weight)} × ${best.s.reps}`};
         }
-        return {v: Math.max(...working.map(s => s.weight)), date: w.started};
+        const best = working.reduce((a, b) => b.weight > a.weight || (b.weight === a.weight && b.reps > a.reps) ? b : a);
+        return {v: best.weight, date: w.started, workoutName: w.name, detail: `${weight(best.weight)} × ${best.reps}`};
       })
       .filter(Boolean);
 
-    if (!sessions.length) {
+    const sliced = limit > 0 ? allSessions.slice(-limit) : allSessions;
+
+    if (!sliced.length) {
       const emptyMsg = metricKey === 'e1rm'
-        ? 'No 1–12 rep working sets in this period.'
-        : 'No working sets in this period.';
-      return {svg: `<p class="empty">${emptyMsg}</p>`, peak: null};
+        ? 'No 1–12 rep working sets in this range.'
+        : 'No working sets in this range.';
+      return {svg: `<p class="empty">${emptyMsg}</p>`, peak: null, count: 0, total: allSessions.length};
     }
 
-    const peak = Math.max(...sessions.map(p => p.v));
-    const labelMap = {weight: 'Heaviest working set', e1rm: 'Estimated 1RM', volume: 'Session volume'};
-    const svg = lineChartSVG({
-      points: sessions,
-      formatValue: v => weight(v),
-      ariaLabel: `${labelMap[metricKey]} over ${sessions.length} ${sessions.length === 1 ? 'session' : 'sessions'}. First ${weight(sessions[0].v)}, latest ${weight(sessions.at(-1).v)} ${unit}.`,
-      gradId: 'ex-chart-fill'
+    const points = sliced.map((item, idx) => {
+      const prev = idx > 0 ? sliced[idx - 1] : null;
+      const diffDisplay = prev ? Math.round((toDisplay(item.v, unit) - toDisplay(prev.v, unit)) * 100) / 100 : null;
+      const deltaStr = diffDisplay !== null && diffDisplay !== 0
+        ? ` · ${diffDisplay > 0 ? '+' : ''}${num(diffDisplay)} ${unit}`
+        : '';
+      return {
+        ...item,
+        valueText: `${weight(item.v)} ${unit}`,
+        metaText: `${date(item.date)} · ${item.workoutName} · ${item.detail}${deltaStr}`
+      };
     });
-    return {svg, peak};
+
+    const peak = Math.max(...points.map(p => p.v));
+    const labelMap = {weight: 'Heaviest working set', e1rm: 'Estimated 1RM', volume: 'Session volume'};
+    const svg = interactiveLineChart({
+      chartId: 'exercise',
+      points,
+      formatAxis: v => weight(v),
+      ariaLabel: `${labelMap[metricKey]} over ${points.length} ${points.length === 1 ? 'session' : 'sessions'}. First ${weight(points[0].v)}, latest ${weight(points.at(-1).v)} ${unit}.`
+    });
+    return {svg, peak, count: points.length, total: allSessions.length};
   }
 
   function muscleBreakdown(cutoff) {
-    const rows = muscleGroupSets(state, cutoff);
+    const rows = muscleGroupStats(state, cutoff)
+      .sort((a, b) => (muscleMetric === 'volume' ? b.volume - a.volume : b.sets - a.sets) || a.muscle.localeCompare(b.muscle));
     if (!rows.length) return '';
-    const top = rows[0].sets || 1;
-    return `<div class="section-heading"><h2>Muscle volume</h2><span>Working sets</span></div>
+    const top = (muscleMetric === 'volume' ? rows[0].volume : rows[0].sets) || 1;
+    return `<div class="section-heading">
+      <h2>Muscle breakdown</h2>
+      <div class="mini-tabs" role="group" aria-label="Muscle breakdown metric">${[
+        ['sets', 'Sets'],
+        ['volume', 'Volume']
+      ].map(([k, l]) => `<button data-muscle-metric="${k}" aria-pressed="${muscleMetric === k}" class="${muscleMetric === k ? 'active' : ''}">${l}</button>`).join('')}</div>
+    </div>
     <div class="panel">
-      <div class="muscle-bars">${rows.map((row, index) => `<div class="muscle-bar-row${index === 0 ? ' top' : ''}">
-        <span class="muscle-bar-name">${esc(row.muscle)}</span>
-        <div class="muscle-bar-track"><div class="muscle-bar-fill" style="width:${Math.max(4, Math.round((row.sets / top) * 100))}%"></div></div>
-        <span class="muscle-bar-count">${row.sets} ${row.sets === 1 ? 'set' : 'sets'}</span>
-      </div>`).join('')}</div>
+      <div class="muscle-bars">${rows.map((row, index) => {
+        const val = muscleMetric === 'volume' ? row.volume : row.sets;
+        const pct = muscleMetric === 'volume' ? row.volumePct : row.setsPct;
+        const readout = muscleMetric === 'volume'
+          ? `<strong>${weight(row.volume)}</strong> ${unit}`
+          : `<strong>${row.sets}</strong> · ${pct}%`;
+        return `<div class="muscle-bar-row${index === 0 ? ' top' : ''}">
+          <span class="muscle-bar-name">${esc(row.muscle)}</span>
+          <div class="muscle-bar-track"><div class="muscle-bar-fill" style="width:${Math.max(4, Math.round((val / top) * 100))}%"></div></div>
+          <span class="muscle-bar-count">${readout}</span>
+        </div>`;
+      }).join('')}</div>
+    </div>`;
+  }
+
+  function recordsLedger() {
+    const records = allRecords(state);
+    if (!records.length) return '';
+    const visible = showAllRecords ? records : records.slice(0, 6);
+    return `<div class="section-heading">
+      <h2>Personal records</h2>
+      <span>${records.length} ${records.length === 1 ? 'exercise' : 'exercises'}</span>
+    </div>
+    <div class="panel">
+      <div class="pr-ledger">${visible.map(r => `<button class="pr-row" data-history-ex="${r.exerciseId}">
+        <span class="grow">
+          <span class="pr-row-name">${esc(r.name)}</span>
+          <span class="pr-row-sub">${esc(r.muscle)} · ${r.totalWorkingSets} sets${r.lastDate ? ' · ' + date(r.lastDate) : ''}</span>
+        </span>
+        <span class="pr-row-stats">
+          <strong>${weight(r.weight)} ${unit}</strong>
+          <small>${r.e1rm !== null ? `1RM ${weight(r.e1rm)} ${unit}` : `${r.reps} reps max`}</small>
+        </span>
+      </button>`).join('')}</div>
+      ${records.length > 6 ? `<button class="text-link" data-action="toggle-records">${showAllRecords ? 'Show fewer' : `Show all ${records.length} exercises`}</button>` : ''}
     </div>`;
   }
 
@@ -351,19 +513,34 @@ export function createViews(state, period, selectedExercise, offlineReady, routi
       ? `${delta > 0 ? '+' : ''}${num(Math.round(delta * 100) / 100)} ${unit} vs ${date(prior.date + 'T12:00:00')}`
       : latest ? `Logged ${date(latest.date + 'T12:00:00')}` : '';
 
-    const bwChart = entries.length >= 2
-      ? lineChartSVG({
-          points: entries.map(item => ({v: item.weight, date: item.date + 'T12:00:00'})),
-          formatValue: v => weight(v),
+    const bwPoints = entries.map((item, idx) => {
+      const prev = idx > 0 ? entries[idx - 1] : null;
+      const diff = prev ? Math.round((toDisplay(item.weight, unit) - toDisplay(prev.weight, unit)) * 100) / 100 : null;
+      const diffStr = diff !== null && diff !== 0 ? ` · ${diff > 0 ? '+' : ''}${num(diff)} ${unit}` : '';
+      return {
+        v: item.weight,
+        date: item.date + 'T12:00:00',
+        valueText: `${weight(item.weight)} ${unit}`,
+        metaText: `${date(item.date + 'T12:00:00')}${diffStr}`
+      };
+    });
+
+    const bwChart = bwPoints.length >= 2
+      ? interactiveLineChart({
+          chartId: 'bodyweight',
+          points: bwPoints,
+          formatAxis: v => weight(v),
           ariaLabel: `Bodyweight trend over ${entries.length} entries. Latest ${weight(latest.weight)} ${unit}.`,
-          compact: true,
-          gradId: 'bw-chart-fill'
+          compact: true
         })
       : '';
 
     return `<div class="section-heading">
       <h2>Bodyweight</h2>
-      <button class="text-link" data-action="log-bodyweight">${icon('plus')} Log weight</button>
+      <div class="bw-actions">
+        ${entries.length ? `<button class="text-link" data-action="export-bw-csv">${icon('download', 14)} CSV</button>` : ''}
+        <button class="text-link" data-action="log-bodyweight">${icon('plus')} Log weight</button>
+      </div>
     </div>
     <div class="panel">
       ${latest ? `<div class="bw-summary">
@@ -381,34 +558,53 @@ export function createViews(state, period, selectedExercise, offlineReady, routi
 
   function progress() {
     const cutoff = period ? Date.now() - period * 864e5 : 0;
-    const ws = state.workouts.filter(w => Date.parse(w.started) >= cutoff);
+    const summary = periodSummary(state, period);
+    const streaks = trainingStreaks(state);
     const ids = [...new Set(state.workouts.flatMap(w => w.entries.map(e => e.exerciseId)))];
-    if (!ids.includes(selectedExercise)) selectedExercise = ids[0] || '';
-    const best = selectedExercise ? bestFor(state.workouts, selectedExercise) : null;
-    const chartData = selectedExercise ? exerciseChart(selectedExercise, cutoff, chartMetric) : null;
-    const totalVolume = ws.reduce((n, w) => n + volume(w), 0);
-    const totalSets = ws.reduce((n, w) => n + workingSets(w).length, 0);
+    const activeEx = ids.includes(selectedExercise) ? selectedExercise : (ids[0] || '');
+    const best = activeEx ? bestFor(state.workouts, activeEx) : null;
+    const chartData = activeEx ? exerciseChart(activeEx, cutoff, chartMetric, chartLimit) : null;
     const metricTitles = {weight: `Heaviest working set (${unit})`, e1rm: `Estimated 1RM (${unit})`, volume: `Session volume (${unit})`};
+
+    const pLabel = `vs prior ${period}d`;
+    const volDelta = summary.deltas?.volumePct != null
+      ? {delta: `${summary.deltas.volumePct > 0 ? '+' : ''}${summary.deltas.volumePct}% ${pLabel}`, tone: summary.deltas.volumePct > 0 ? 'up' : summary.deltas.volumePct < 0 ? 'down' : ''}
+      : {};
+    const sessDelta = summary.deltas?.sessionsDiff != null && summary.previous?.sessions > 0
+      ? {delta: `${summary.deltas.sessionsDiff > 0 ? '+' : ''}${summary.deltas.sessionsDiff} ${pLabel}`, tone: summary.deltas.sessionsDiff > 0 ? 'up' : summary.deltas.sessionsDiff < 0 ? 'down' : ''}
+      : {};
+    const setsDelta = summary.deltas?.setsPct != null
+      ? {delta: `${summary.deltas.setsPct > 0 ? '+' : ''}${summary.deltas.setsPct}% ${pLabel}`, tone: summary.deltas.setsPct > 0 ? 'up' : summary.deltas.setsPct < 0 ? 'down' : ''}
+      : {};
 
     return `<div class="page-header">
       <h1>Progress</h1>
-      <button class="secondary" data-action="share-stats">${icon('share', 16)} Share stats</button>
+      <div class="header-actions">
+        <button class="secondary" data-action="export-csv-modal">${icon('download', 16)} Export CSV</button>
+        <button class="secondary" data-action="share-stats">${icon('share', 16)} Share</button>
+      </div>
     </div>
     <div class="chips" aria-label="Statistics period">${[[7, '7 days'], [30, '30 days'], [90, '90 days'], [0, 'All time']].map(([v, l]) =>
       `<button data-period="${v}" class="${period === v ? 'active' : ''}">${l}</button>`
     ).join('')}</div>
     <div class="metrics-panel">
       <div class="metrics">
-        ${metric(weight(totalVolume), `Total volume (${unit})`, true)}
-        ${metric(ws.length, ws.length === 1 ? 'Session' : 'Sessions')}
-        ${metric(totalSets, 'Working sets')}
+        ${metric(weight(summary.current.volume), `Total volume (${unit})`, {lead: true, ...volDelta})}
+        ${metric(summary.current.sessions, summary.current.sessions === 1 ? 'Session' : 'Sessions', sessDelta)}
+        ${metric(summary.current.sets, 'Working sets', setsDelta)}
+      </div>
+      <div class="metrics-sub">
+        <div class="metric-sub-item"><strong>${summary.current.avgMinutes ? `${summary.current.avgMinutes} min` : '—'}</strong><span>Avg session</span></div>
+        <div class="metric-sub-item"><strong>${streaks.currentWeeks}w${streaks.bestWeeks > streaks.currentWeeks ? ` · best ${streaks.bestWeeks}w` : ''}</strong><span>Weekly streak</span></div>
+        <div class="metric-sub-item"><strong>${summary.current.minutes ? formatMinutesTotal(summary.current.minutes) : '—'}</strong><span>Total time</span></div>
       </div>
     </div>
+    ${weeklyChartSection()}
     ${muscleBreakdown(cutoff)}
     ${calendar()}
-    <div class="section-heading"><h2>Exercise trends</h2><span>All-time records</span></div>
+    <div class="section-heading"><h2>Exercise trends</h2><span>Tap any point to inspect</span></div>
     ${ids.length ? `<select aria-label="Exercise for progress" id="progress-exercise" class="progress-select">${ids.map(id =>
-      `<option value="${id}" ${id === selectedExercise ? 'selected' : ''}>${esc(ex(id)?.name)}</option>`
+      `<option value="${id}" ${id === activeEx ? 'selected' : ''}>${esc(ex(id)?.name)}</option>`
     ).join('')}</select>
     <div class="panel">
       <div class="chart-tabs" role="tablist" aria-label="Chart metric">${[
@@ -416,9 +612,14 @@ export function createViews(state, period, selectedExercise, offlineReady, routi
         ['e1rm', 'Est. 1RM'],
         ['volume', 'Volume']
       ].map(([key, label]) => `<button role="tab" aria-selected="${chartMetric === key}" data-chart-metric="${key}" class="${chartMetric === key ? 'active' : ''}">${label}</button>`).join('')}</div>
-      <div class="chart-header">
-        <p class="chart-title">${metricTitles[chartMetric]}</p>
-        ${chartData.peak !== null ? `<span class="chart-peak">Peak ${weight(chartData.peak)} ${unit}</span>` : ''}
+      <div class="chart-controls">
+        <p class="chart-title">${metricTitles[chartMetric]}${chartData.peak !== null ? ` · <span class="chart-peak">Peak ${weight(chartData.peak)}</span>` : ''}</p>
+        <div class="mini-tabs" role="group" aria-label="Datapoints shown">${[
+          [5, '5'],
+          [10, '10'],
+          [20, '20'],
+          [0, 'Period']
+        ].map(([n, l]) => `<button data-chart-limit="${n}" aria-pressed="${chartLimit === n}" class="${chartLimit === n ? 'active' : ''}">${l}</button>`).join('')}</div>
       </div>
       ${chartData.svg}
       <div class="metrics">
@@ -427,8 +628,9 @@ export function createViews(state, period, selectedExercise, offlineReady, routi
         ${metric(best.reps ?? '—', 'Most reps')}
       </div>
     </div>
-    <button class="text-link" data-history-ex="${selectedExercise}">Full exercise history</button>
+    <button class="text-link" data-history-ex="${activeEx}">Full exercise history</button>
     <p class="note">Records use normal and failure working sets. Estimated 1RM uses the Epley formula for sets of 1–12 reps. Volume includes drop sets and excludes warmups; bodyweight counts as 0 added weight.</p>` : '<div class="empty"><h2>No workout data yet</h2><p>Finish a workout to see exercise trends and personal records.</p></div>'}
+    ${recordsLedger()}
     ${bodyweightSection()}`;
   }
 
@@ -464,7 +666,7 @@ export function createViews(state, period, selectedExercise, offlineReady, routi
       <p>Workouts stay in this browser or installed app with no account or cloud database. Export a backup regularly—clearing website data or losing your phone can erase your history.</p>
       <div class="row">
         <button class="primary" data-action="backup">Export full backup</button>
-        <button class="secondary" data-action="csv">Export CSV</button>
+        <button class="secondary" data-action="export-csv-modal">${icon('download', 16)} Export CSV</button>
         <button class="secondary" data-action="import">Restore backup</button>
       </div>
       <input id="import-file" type="file" accept="application/json,.json" hidden>

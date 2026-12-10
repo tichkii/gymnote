@@ -1003,7 +1003,108 @@ main {
 }
 .history-volume small { font-weight: 400; color: var(--muted); }
 
-/* Progress charts, muscle bars & bodyweight */
+/* Progress charts, interactive inspectors, muscle bars, PR ledger & bodyweight */
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.header-actions .secondary {
+  padding: 8px 12px;
+  min-height: 40px;
+  font-size: 0.875rem;
+}
+
+.metric-delta {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.75rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.metric-delta.up { color: var(--accent); }
+.metric-delta.down { color: var(--danger); }
+
+.metrics-sub {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.metric-sub-item strong {
+  display: block;
+  font-size: 0.9375rem;
+  font-weight: 500;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.metric-sub-item span {
+  display: block;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.mini-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: var(--r-control);
+}
+.mini-tabs button {
+  min-height: 32px;
+  padding: 4px 10px;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--ink-2);
+  border-radius: var(--r-sub);
+  font-variant-numeric: tabular-nums;
+}
+.mini-tabs button:hover:not(.active) { color: var(--ink); }
+.mini-tabs button.active {
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
+}
+
+.chart-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.chart-readout {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-left: 2px solid var(--accent);
+  border-radius: 0 var(--r-control) var(--r-control) 0;
+  font-variant-numeric: tabular-nums;
+}
+.chart-readout-value {
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+.chart-readout-meta {
+  font-size: 0.75rem;
+  color: var(--ink-2);
+}
+
 .progress-select { width: 100%; margin-bottom: 16px; }
 .chart-header {
   display: flex;
@@ -1024,7 +1125,7 @@ main {
   background: var(--raised);
   border: 1px solid var(--line);
   border-radius: var(--r-control);
-  margin-bottom: 16px;
+  margin-bottom: 12px;
 }
 .chart-tabs button {
   min-height: 36px;
@@ -1044,11 +1145,28 @@ main {
 .chart-compact { height: 152px; }
 .chart-label { fill: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .chart-grid { stroke: var(--line); stroke-width: 1; }
+.chart-crosshair { stroke: var(--line-strong); stroke-width: 1; stroke-dasharray: 3 3; pointer-events: none; }
+.chart-hit { cursor: pointer; outline: none; }
+.chart-hit:focus-visible + .chart-ring,
+.chart-point.selected .chart-ring { fill-opacity: 0.24; }
+.chart-ring { fill: var(--accent); fill-opacity: 0; pointer-events: none; transition: fill-opacity var(--dur-fast) var(--ease); }
+.chart-dot { fill: var(--accent); pointer-events: none; }
+.chart-point.selected .chart-dot { stroke: var(--bg); stroke-width: 2; }
+
+.week-bar-group { cursor: pointer; outline: none; }
+.week-bar-rect {
+  fill: var(--ink-2);
+  fill-opacity: 0.32;
+  transition: fill var(--dur-fast) var(--ease), fill-opacity var(--dur-fast) var(--ease);
+}
+.week-bar-group:hover .week-bar-rect,
+.week-bar-group:focus-visible .week-bar-rect { fill-opacity: 0.6; }
+.week-bar-group.selected .week-bar-rect { fill: var(--accent); fill-opacity: 1; }
 
 .muscle-bars { display: grid; gap: 12px; }
 .muscle-bar-row {
   display: grid;
-  grid-template-columns: 96px minmax(0, 1fr) 56px;
+  grid-template-columns: 92px minmax(0, 1fr) 104px;
   align-items: center;
   gap: 12px;
 }
@@ -1073,10 +1191,72 @@ main {
 .muscle-bar-row.top .muscle-bar-fill { background: var(--accent); }
 .muscle-bar-row.top .muscle-bar-name { color: var(--ink); font-weight: 500; }
 .muscle-bar-count {
-  font-size: 0.875rem;
-  color: var(--ink);
+  font-size: 0.75rem;
+  color: var(--ink-2);
   text-align: right;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.muscle-bar-count strong { color: var(--ink); font-weight: 500; }
+
+.pr-ledger {
+  border-top: 1px solid var(--line);
+}
+.pr-row {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  border-radius: 0;
+}
+.pr-row:last-child { border-bottom: 0; }
+.pr-row:hover {
+  background: var(--raised);
+  padding-inline: 12px;
+  margin-inline: -12px;
+  width: calc(100% + 24px);
+  border-radius: var(--r-control);
+}
+.pr-row-name {
+  display: block;
+  font-size: 0.9375rem;
+  font-weight: 500;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pr-row-sub {
+  display: block;
+  font-size: 0.75rem;
+  color: var(--muted);
+  margin-top: 2px;
+  font-variant-numeric: tabular-nums;
+}
+.pr-row-stats {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.pr-row-stats strong {
+  display: block;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+.pr-row-stats small {
+  display: block;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.bw-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 16px;
 }
 
 .bw-summary {
@@ -1620,7 +1800,7 @@ dialog .custom-exercise-choice {
   .rating-options { gap: 6px; }
   .rating-options button { padding: 10px 2px; min-height: 72px; }
   .calendar-legend { gap: 8px; }
-  .muscle-bar-row { grid-template-columns: 80px minmax(0, 1fr) 48px; gap: 8px; }
+  .muscle-bar-row { grid-template-columns: 76px minmax(0, 1fr) 88px; gap: 8px; }
   dialog { padding: 20px; }
 }
 

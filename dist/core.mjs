@@ -224,18 +224,141 @@ export function isSetPR(workouts, exerciseId, set) {
   return {weight: weightPR, e1rm: e1rmPR, any: weightPR || e1rmPR};
 }
 
-export function muscleGroupSets(state, cutoff = 0) {
-  const counts = new Map();
+export function muscleGroupStats(state, cutoff = 0) {
+  const map = new Map();
   const byId = new Map(state.exercises.map(item => [item.id, item]));
   for (const w of state.workouts) {
     if (Date.parse(w.started) < cutoff) continue;
     for (const e of w.entries) {
       const muscle = byId.get(e.exerciseId)?.muscle || 'Other';
-      const n = e.sets.filter(s => s.done && s.type !== 'warmup' && validSet(s)).length;
-      if (n) counts.set(muscle, (counts.get(muscle) || 0) + n);
+      const valid = e.sets.filter(s => s.done && s.type !== 'warmup' && validSet(s));
+      if (!valid.length) continue;
+      const cur = map.get(muscle) || {muscle, sets: 0, volume: 0};
+      cur.sets += valid.length;
+      cur.volume += valid.reduce((sum, s) => sum + s.weight * s.reps, 0);
+      map.set(muscle, cur);
     }
   }
-  return [...counts.entries()].map(([muscle, sets]) => ({muscle, sets})).sort((a, b) => b.sets - a.sets || a.muscle.localeCompare(b.muscle));
+  const rows = [...map.values()];
+  const totalSets = rows.reduce((n, r) => n + r.sets, 0) || 1;
+  const totalVol = rows.reduce((n, r) => n + r.volume, 0) || 1;
+  return rows.map(r => ({
+    ...r,
+    setsPct: Math.round((r.sets / totalSets) * 100),
+    volumePct: Math.round((r.volume / totalVol) * 100)
+  }));
+}
+
+export function muscleGroupSets(state, cutoff = 0) {
+  return muscleGroupStats(state, cutoff)
+    .map(({muscle, sets}) => ({muscle, sets}))
+    .sort((a, b) => b.sets - a.sets || a.muscle.localeCompare(b.muscle));
+}
+
+function weekStartMonday(value) {
+  const d = new Date(value);
+  const day = d.getDay();
+  const diff = (day + 6) % 7;
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() - diff, 12);
+}
+
+export function weeklySeries(state, weeks = 12, now = new Date()) {
+  const currentMonday = weekStartMonday(now);
+  const buckets = new Map();
+  const list = [];
+  for (let i = weeks - 1; i >= 0; i--) {
+    const start = new Date(currentMonday.getFullYear(), currentMonday.getMonth(), currentMonday.getDate() - i * 7, 12);
+    const key = localDay(start);
+    const entry = {start: key, sessions: 0, volume: 0, sets: 0, minutes: 0};
+    buckets.set(key, entry);
+    list.push(entry);
+  }
+  for (const w of state.workouts) {
+    const key = localDay(weekStartMonday(w.started));
+    const bucket = buckets.get(key);
+    if (!bucket) continue;
+    bucket.sessions++;
+    bucket.volume += volume(w);
+    bucket.sets += workingSets(w).length;
+    bucket.minutes += Math.max(0, Math.round((Date.parse(w.ended) - Date.parse(w.started)) / 60000));
+  }
+  return list;
+}
+
+export function trainingStreaks(state, now = new Date()) {
+  if (!state.workouts.length) return {currentWeeks: 0, bestWeeks: 0};
+  const trainedWeeks = [...new Set(state.workouts.map(w => localDay(weekStartMonday(w.started))))].sort();
+  const weekNum = key => Math.round(Date.parse(key + 'T12:00:00Z') / (7 * 864e5));
+  const nums = trainedWeeks.map(weekNum);
+  let bestWeeks = 1, run = 1;
+  for (let i = 1; i < nums.length; i++) {
+    if (nums[i] === nums[i - 1] + 1) run++;
+    else run = 1;
+    if (run > bestWeeks) bestWeeks = run;
+  }
+  const thisWeek = weekNum(localDay(weekStartMonday(now)));
+  const lastTrained = nums.at(-1);
+  let currentWeeks = 0;
+  if (lastTrained === thisWeek || lastTrained === thisWeek - 1) {
+    currentWeeks = 1;
+    for (let i = nums.length - 2; i >= 0; i--) {
+      if (nums[i] === nums[i + 1] - 1) currentWeeks++;
+      else break;
+    }
+  }
+  return {currentWeeks, bestWeeks};
+}
+
+export function periodSummary(state, periodDays = 30, now = Date.now()) {
+  const summarize = list => {
+    const sessions = list.length;
+    const totalVolume = list.reduce((n, w) => n + volume(w), 0);
+    const totalSets = list.reduce((n, w) => n + workingSets(w).length, 0);
+    const totalMinutes = list.reduce((n, w) => n + Math.max(0, Math.round((Date.parse(w.ended) - Date.parse(w.started)) / 60000)), 0);
+    const avgMinutes = sessions ? Math.round(totalMinutes / sessions) : 0;
+    return {sessions, volume: totalVolume, sets: totalSets, minutes: totalMinutes, avgMinutes};
+  };
+  const cutoff = periodDays ? now - periodDays * 864e5 : 0;
+  const current = summarize(state.workouts.filter(w => Date.parse(w.started) >= cutoff));
+  if (!periodDays) return {current, previous: null, deltas: null};
+  const prevCutoff = cutoff - periodDays * 864e5;
+  const previous = summarize(state.workouts.filter(w => {
+    const t = Date.parse(w.started);
+    return t >= prevCutoff && t < cutoff;
+  }));
+  const pct = (cur, prev) => prev > 0 ? Math.round(((cur - prev) / prev) * 100) : null;
+  return {
+    current,
+    previous,
+    deltas: {
+      volumePct: pct(current.volume, previous.volume),
+      sessionsDiff: previous.sessions > 0 || current.sessions > 0 ? current.sessions - previous.sessions : null,
+      setsPct: pct(current.sets, previous.sets)
+    }
+  };
+}
+
+export function allRecords(state) {
+  const byId = new Map(state.exercises.map(item => [item.id, item]));
+  const ids = [...new Set(state.workouts.flatMap(w => w.entries.map(e => e.exerciseId)))];
+  return ids.map(id => {
+    const ex = byId.get(id);
+    const best = bestFor(state.workouts, id);
+    const sessions = previousEntries(state.workouts, id);
+    const totalWorkingSets = state.workouts.reduce((sum, w) =>
+      sum + w.entries.filter(e => e.exerciseId === id).reduce((n, e) => n + e.sets.filter(s => s.done && s.type !== 'warmup' && validSet(s)).length, 0)
+    , 0);
+    return {
+      exerciseId: id,
+      name: ex?.name || 'Exercise',
+      muscle: ex?.muscle || 'Other',
+      weight: best.weight,
+      e1rm: best.e1rm,
+      reps: best.reps,
+      totalWorkingSets,
+      lastDate: sessions[0]?.started || null
+    };
+  }).filter(r => r.weight !== null).sort((a, b) => Date.parse(b.lastDate || 0) - Date.parse(a.lastDate || 0) || a.name.localeCompare(b.name));
 }
 
 export const previousEntries = (workouts, id) =>
@@ -479,10 +602,14 @@ export function validateBackup(data) {
   return result;
 }
 
-export function csvExport(state) {
-  const q = x => '"' + String(x ?? '').replace(/^[=+@\-\t\r]/, "'$&").replaceAll('"', '""') + '"';
+const csvCell = x => '"' + String(x ?? '').replace(/^[=+@\-\t\r]/, "'$&").replaceAll('"', '""') + '"';
+const formatCsv = rows => '\uFEFF' + rows.map(r => r.map(csvCell).join(',')).join('\r\n');
+
+export function csvExport(state, {cutoff = 0, workoutId = null} = {}) {
   const rows = [['workout_id', 'workout', 'started', 'ended', 'exercise', 'muscle', 'superset_group', 'set', 'type', 'weight', 'unit', 'reps', 'notes', 'rating']];
   for (const w of state.workouts) {
+    if (workoutId && w.id !== workoutId) continue;
+    if (cutoff && Date.parse(w.started) < cutoff) continue;
     for (const e of w.entries) {
       const ex = state.exercises.find(x => x.id === e.exerciseId);
       e.sets.filter(s => s.done).forEach((s, i) =>
@@ -490,7 +617,34 @@ export function csvExport(state) {
       );
     }
   }
-  return '\uFEFF' + rows.map(r => r.map(q).join(',')).join('\r\n');
+  return formatCsv(rows);
+}
+
+export function recordsCsvExport(state) {
+  const unit = state.settings.unit;
+  const rows = [['exercise', 'muscle', 'heaviest_weight', 'estimated_1rm', 'unit', 'most_reps', 'total_working_sets', 'last_trained']];
+  for (const r of allRecords(state)) {
+    rows.push([
+      r.name,
+      r.muscle,
+      toDisplay(r.weight, unit),
+      r.e1rm === null ? '' : toDisplay(r.e1rm, unit),
+      unit,
+      r.reps ?? '',
+      r.totalWorkingSets,
+      r.lastDate ? localDay(r.lastDate) : ''
+    ]);
+  }
+  return formatCsv(rows);
+}
+
+export function bodyweightCsvExport(state) {
+  const unit = state.settings.unit;
+  const rows = [['date', 'weight', 'unit']];
+  for (const entry of [...(state.bodyweight || [])].sort((a, b) => a.date.localeCompare(b.date))) {
+    rows.push([entry.date, toDisplay(entry.weight, unit), unit]);
+  }
+  return formatCsv(rows);
 }
 
 // Editors own temporary IDs and never share set objects with active or finished workouts.

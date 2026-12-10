@@ -1,6 +1,7 @@
 import {
   uid, initialState, newSet, toDisplay, toKg, validSet, workingSets, volume, bestFor, isWorkingSetType,
-  previousEntries, startWorkout, finishWorkout, normalizeGroups, validateBackup, csvExport, localDay,
+  previousEntries, startWorkout, finishWorkout, normalizeGroups, validateBackup, csvExport,
+  recordsCsvExport, bodyweightCsvExport, allRecords, localDay,
   activityDays, routineEditorFor, routineFromEditor, workoutEditorFor, workoutFromEditor,
   swapExerciseInEntries, parseWeightInput, formatElapsed, isCustomExercise, updateCustomExercise,
   updateExercisePreferences, upsertBodyweight, removeBodyweight, muscleGroups
@@ -21,7 +22,7 @@ let savingExercise = false, customExerciseQuery = '';
 let routineEditor = null, routineSnapshot = '';
 let workoutEditor = null, workoutSnapshot = '';
 let setupDraft = null, pickerMuscle = 'All', pickerQuery = '', swapEntryId = null;
-let routineFilter = 'All', historyFilter = 'All', chartMetric = 'weight';
+let routineFilter = 'All', historyFilter = 'All', chartMetric = 'weight', chartLimit = 10, weeklyWindow = 12, weeklyMetric = 'volume', muscleMetric = 'sets', showAllRecords = false;
 
 const editableWorkout = () => workoutEditor || routineEditor || state.draft;
 const activeInvalidMap = () => workoutEditor ? workoutInvalid : routineEditor ? routineInvalid : draftInvalid;
@@ -284,7 +285,7 @@ function render() {
   const setup = !state.settings.setupComplete;
   if (setup) setupDraft ||= structuredClone(state.settings);
   applyAppearance(setup ? setupDraft : state.settings);
-  const views = createViews(state, period, selectedExercise, offlineReady, routineFilter, historyFilter, chartMetric);
+  const views = createViews(state, {period, selectedExercise, offlineReady, routineFilter, historyFilter, chartMetric, chartLimit, weeklyWindow, weeklyMetric, muscleMetric, showAllRecords});
   const status = setup
     ? 'First-time setup'
     : workoutEditor
@@ -549,6 +550,69 @@ function exerciseHistory(id) {
   openModal(ex(id)?.name || 'Exercise history', `<p class="help numeric">${best.weight !== null ? `Personal record: ${weight(best.weight)} ${state.settings.unit} · Estimated 1RM: ${best.e1rm !== null ? weight(best.e1rm) + ' ' + state.settings.unit : '—'}` : 'No completed working sets yet.'}</p>${ws.length ? ws.map(w => `<div class="setting"><div class="row between"><strong>${date(w.started)}</strong><span class="muted">${esc(w.name)}</span></div><p class="numeric">${w.entries.filter(e => e.exerciseId === id).flatMap(e => e.sets).map(s => `${weight(s.weight)} ${state.settings.unit} × ${s.reps}${s.type !== 'normal' ? ' (' + s.type + ')' : ''}`).join('<br>')}</p></div>`).join('') : '<p class="empty">Completed sets will appear here after your next session.</p>'}`);
 }
 
+function csvExportModal() {
+  const cutoff = period ? Date.now() - period * 864e5 : 0;
+  const countSets = list => list.reduce((n, w) => n + w.entries.reduce((m, e) => m + e.sets.filter(s => s.done).length, 0), 0);
+  const periodWorkouts = state.workouts.filter(w => Date.parse(w.started) >= cutoff);
+  const periodSets = countSets(periodWorkouts);
+  const allSets = countSets(state.workouts);
+  const recordCount = allRecords(state).length;
+  const bwCount = (state.bodyweight || []).length;
+
+  openModal(
+    'Export data (CSV)',
+    `<p class="help">Spreadsheet-ready UTF-8 CSV files formatted in your current unit (${state.settings.unit}). Works offline.</p>
+    ${period ? `<button class="choice" data-action="export-period-csv" ${periodSets ? '' : 'disabled'}>Workouts & sets · Last ${period} days<small>${periodWorkouts.length} ${periodWorkouts.length === 1 ? 'session' : 'sessions'} · ${periodSets} completed sets</small></button>` : ''}
+    <button class="choice" data-action="csv" ${allSets ? '' : 'disabled'}>All workouts & sets<small>${state.workouts.length} ${state.workouts.length === 1 ? 'session' : 'sessions'} · ${allSets} completed sets</small></button>
+    <button class="choice" data-action="export-records-csv" ${recordCount ? '' : 'disabled'}>Personal records summary<small>${recordCount} ${recordCount === 1 ? 'exercise' : 'exercises'} with all-time PRs & est. 1RM</small></button>
+    <button class="choice" data-action="export-bw-csv" ${bwCount ? '' : 'disabled'}>Bodyweight log<small>${bwCount} ${bwCount === 1 ? 'entry' : 'entries'}</small></button>`
+  );
+}
+
+function inspectChartTarget(el) {
+  const point = el.closest?.('[data-chart-point]');
+  if (point) {
+    const chartId = point.dataset.chartPoint;
+    const svg = document.querySelector(`[data-chart="${chartId}"]`);
+    if (!svg) return;
+    for (const node of svg.querySelectorAll('[data-chart-point]')) {
+      const active = node === point;
+      node.classList.toggle('selected', active);
+      node.querySelector('.chart-dot')?.setAttribute('r', active ? '4' : '3');
+    }
+    const line = svg.querySelector(`[data-crosshair="${chartId}"]`);
+    if (line && point.dataset.pointX) {
+      line.setAttribute('x1', point.dataset.pointX);
+      line.setAttribute('x2', point.dataset.pointX);
+    }
+    const readout = document.querySelector(`[data-readout="${chartId}"]`);
+    if (readout) {
+      readout.querySelector('.chart-readout-value').textContent = point.dataset.pointValue || '';
+      readout.querySelector('.chart-readout-meta').textContent = point.dataset.pointMeta || '';
+    }
+    return;
+  }
+  const bar = el.closest?.('[data-week-bar]');
+  if (bar) {
+    const chartId = bar.dataset.weekBar;
+    const svg = document.querySelector(`[data-chart="${chartId}"]`);
+    if (!svg) return;
+    for (const node of svg.querySelectorAll('[data-week-bar]')) {
+      node.classList.toggle('selected', node === bar);
+    }
+    const readout = document.querySelector(`[data-readout="${chartId}"]`);
+    if (readout) {
+      readout.querySelector('.chart-readout-value').textContent = bar.dataset.pointValue || '';
+      readout.querySelector('.chart-readout-meta').textContent = bar.dataset.pointMeta || '';
+    }
+  }
+}
+
+document.addEventListener('pointerenter', e => {
+  if (e.pointerType === 'mouse') inspectChartTarget(e.target);
+}, true);
+document.addEventListener('focusin', e => inspectChartTarget(e.target));
+
 function showWorkout(id) {
   const w = state.workouts.find(w => w.id === id);
   if (!w) return;
@@ -562,6 +626,7 @@ function showWorkout(id) {
     ${ratingControls(w.rating, w.id)}
     <button class="secondary wide" data-edit-workout="${w.id}">${icon('edit', 16)} Edit workout & time</button>
     <button class="secondary wide" data-share-workout="${w.id}">${icon('share', 16)} Share workout</button>
+    <button class="secondary wide" data-export-workout-csv="${w.id}">${icon('download', 16)} Export workout CSV</button>
     <button class="primary wide" data-repeat="${w.id}">Repeat workout</button>
     <button class="quiet danger wide" data-delete-workout="${w.id}">Delete workout</button>`
   );
@@ -805,6 +870,7 @@ document.addEventListener('change', async e => {
 });
 
 document.addEventListener('click', async ev => {
+  inspectChartTarget(ev.target);
   const t = ev.target.closest('button,a');
   if (!t || !state) return;
   const d = t.dataset;
@@ -821,6 +887,18 @@ document.addEventListener('click', async ev => {
     if (d.routineFilter) { routineFilter = d.routineFilter; render(); }
     if (d.historyFilter) { historyFilter = d.historyFilter; render(); }
     if (d.chartMetric) { chartMetric = d.chartMetric; render(); }
+    if (d.chartLimit !== undefined) { chartLimit = Number(d.chartLimit); render(); }
+    if (d.weeklyWindow !== undefined) { weeklyWindow = Number(d.weeklyWindow); render(); }
+    if (d.weeklyMetric) { weeklyMetric = d.weeklyMetric; render(); }
+    if (d.muscleMetric) { muscleMetric = d.muscleMetric; render(); }
+    if (d.exportWorkoutCsv) {
+      const w = state.workouts.find(item => item.id === d.exportWorkoutCsv);
+      if (w) {
+        const slug = String(w.name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'workout';
+        await download(csvExport(state, {workoutId: w.id}), `gymnote-${slug}-${localDay(w.started)}.csv`, 'text/csv;charset=utf-8');
+        toast('Workout CSV download started');
+      }
+    }
     if (d.editRoutine) editRoutine(state.routines.find(r => r.id === d.editRoutine));
     if (d.editWorkout) editSavedWorkout(d.editWorkout);
     if (d.rating) {
@@ -1029,7 +1107,25 @@ const actions = {
     state.settings.lastBackup = copy.settings.lastBackup;
     persist(); render(); toast('Backup download started');
   },
-  csv: () => download(csvExport(state), 'gymnote-workouts-' + localDay() + '.csv', 'text/csv;charset=utf-8'),
+  'export-csv-modal': csvExportModal,
+  'toggle-records': () => { showAllRecords = !showAllRecords; render(); },
+  'export-period-csv': async () => {
+    const cutoff = period ? Date.now() - period * 864e5 : 0;
+    await download(csvExport(state, {cutoff}), `gymnote-workouts-${period}d-${localDay()}.csv`, 'text/csv;charset=utf-8');
+    toast(`Last ${period} days CSV download started`);
+  },
+  'export-records-csv': async () => {
+    await download(recordsCsvExport(state), `gymnote-records-${localDay()}.csv`, 'text/csv;charset=utf-8');
+    toast('Personal records CSV download started');
+  },
+  'export-bw-csv': async () => {
+    await download(bodyweightCsvExport(state), `gymnote-bodyweight-${localDay()}.csv`, 'text/csv;charset=utf-8');
+    toast('Bodyweight CSV download started');
+  },
+  csv: async () => {
+    await download(csvExport(state), 'gymnote-workouts-' + localDay() + '.csv', 'text/csv;charset=utf-8');
+    toast('Workouts CSV download started');
+  },
   import: () => $('#import-file').click(),
   install: () => openModal('Add Gymnote to your iPhone', '<ol class="help"><li>Open the app link in Safari.</li><li>Tap the Share button.</li><li>Choose Add to Home Screen.</li><li>If shown, enable Open as Web App, then tap Add.</li></ol><p class="note">Install before you start logging. Safari and the installed app may use separate storage. Use backup and restore to move your history.</p>'),
   share: async () => {

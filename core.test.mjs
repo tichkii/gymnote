@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {initialState,startWorkout,newSet,finishWorkout,validateBackup,volume,bestFor,isSetPR,muscleGroupSets,toDisplay,toKg,activityDays,localDay,csvExport,normalizeGroups,routineEditorFor,routineFromEditor,workoutEditorFor,workoutFromEditor,swapExerciseInEntries,updateExercisePreferences,upsertBodyweight,removeBodyweight,parseWeightInput,formatElapsed,exercises,muscleGroups,isCustomExercise,updateCustomExercise,previousEntries} from './dist/core.mjs';
+import {initialState,startWorkout,newSet,finishWorkout,validateBackup,volume,bestFor,isSetPR,muscleGroupSets,muscleGroupStats,weeklySeries,trainingStreaks,periodSummary,allRecords,toDisplay,toKg,activityDays,localDay,csvExport,recordsCsvExport,bodyweightCsvExport,normalizeGroups,routineEditorFor,routineFromEditor,workoutEditorFor,workoutFromEditor,swapExerciseInEntries,updateExercisePreferences,upsertBodyweight,removeBodyweight,parseWeightInput,formatElapsed,exercises,muscleGroups,isCustomExercise,updateCustomExercise,previousEntries} from './dist/core.mjs';
 function fixture(){const s=initialState();s.settings.schedule=[];s.settings.scheduleHistory=[];s.settings.trackingSince='2026-09-01';const w=startWorkout(s);w.started='2026-09-21T10:00:00Z';w.entries=[{id:'entry',exerciseId:'bench-press',group:null,sets:[{...newSet(100,5),done:true},{...newSet(40,10,'warmup'),done:true},{...newSet(60,10,'drop'),done:true}]}];w.entries[0].sets.splice(1,1);s.workouts=[finishWorkout(w,'2026-09-21T11:00:00Z')];return s}
 test('JSON round trip preserves complete state',()=>{const s=fixture();s.draft=startWorkout(s,s.routines[0]);assert.deepEqual(validateBackup(JSON.parse(JSON.stringify(s))),s)});
 test('weight suggestion preference survives backups and older backups default to enabled',()=>{
@@ -179,4 +179,48 @@ test('muscle group set breakdown and AMOLED/custom hex appearance survive backup
  Object.assign(s.settings,{appearance:'amoled',accent:'#00e5ff',font:'mono',radius:'sharp'});
  assert.deepEqual(validateBackup(JSON.parse(JSON.stringify(s))),s);
  s.settings.accent='#12345';assert.throws(()=>validateBackup(s));
+});
+test('period summary computes prior-period deltas, weekly series, streaks and muscle volume share',()=>{
+ const s=fixture();
+ const w2=structuredClone(s.workouts[0]);w2.id='older';w2.started='2026-09-07T10:00:00Z';w2.ended='2026-09-07T10:40:00Z';w2.entries[0].sets[0].weight=80;
+ const w3=structuredClone(s.workouts[0]);w3.id='middle';w3.started='2026-09-14T10:00:00Z';w3.ended='2026-09-14T10:50:00Z';
+ s.workouts.push(w2,w3);
+ const now=Date.parse('2026-09-24T12:00:00Z');
+ const summary=periodSummary(s,14,now);
+ assert.equal(summary.current.sessions,2);
+ assert.equal(summary.previous.sessions,1);
+ assert.equal(summary.deltas.sessionsDiff,1);
+ assert.ok(summary.deltas.volumePct>0);
+ assert.equal(summary.current.avgMinutes,55);
+ const weeks6=weeklySeries(s,6,new Date(now));
+ assert.equal(weeks6.length,6);
+ assert.equal(weeks6.reduce((n,w)=>n+w.sessions,0),3);
+ const streaks=trainingStreaks(s,new Date(now));
+ assert.equal(streaks.currentWeeks,3);
+ assert.equal(streaks.bestWeeks,3);
+ const stats=muscleGroupStats(s,0);
+ assert.equal(stats[0].muscle,'Chest');
+ assert.equal(stats[0].setsPct,100);
+ assert.equal(stats[0].volumePct,100);
+});
+test('filtered workout CSV, personal records CSV and bodyweight CSV export cleanly and escape formulas',()=>{
+ let s=fixture();
+ const w2=structuredClone(s.workouts[0]);w2.id='recent';w2.name='Recent push';w2.started='2026-10-01T10:00:00Z';w2.ended='2026-10-01T11:00:00Z';
+ s.workouts.push(w2);
+ s.exercises.push({id:'custom-eq',name:'=EVIL()',muscle:'Back'});
+ s=upsertBodyweight(s,{date:'2026-10-01',weight:80});
+ const periodCsv=csvExport(s,{cutoff:Date.parse('2026-09-25T00:00:00Z')});
+ assert.ok(periodCsv.includes('"Recent push"'));
+ assert.equal(periodCsv.includes('"2026-09-21T10:00:00Z"'),false);
+ const singleCsv=csvExport(s,{workoutId:'recent'});
+ assert.ok(singleCsv.includes('"Recent push"'));
+ assert.equal(singleCsv.includes('"2026-09-21T10:00:00Z"'),false);
+ const recs=allRecords(s);
+ assert.equal(recs.length,1);
+ const recCsv=recordsCsvExport(s);
+ assert.ok(recCsv.includes('"heaviest_weight"'));
+ assert.ok(recCsv.includes('"Bench press","Chest","100"'));
+ const bwCsv=bodyweightCsvExport(s);
+ assert.ok(bwCsv.includes('"date","weight","unit"'));
+ assert.ok(bwCsv.includes('"2026-10-01","80","kg"'));
 });
